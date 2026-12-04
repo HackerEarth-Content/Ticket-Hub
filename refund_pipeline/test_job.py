@@ -46,7 +46,7 @@ class FakeHS:
         return {"Acme Inc"}
 
 
-def run(billing, enabled, hs=None, email="a@b.c"):
+def run(billing, enabled, hs=None, email="a@b.co"):
     settings.REFUND_AUTOMATION_ENABLED = enabled
 
     async def fake(_):
