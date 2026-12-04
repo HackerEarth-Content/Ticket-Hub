@@ -1,4 +1,4 @@
-from dashboard.billing import _COLUMNS, parse_billing
+from dashboard.billing import _COLUMNS, is_valid_admin_email, parse_billing
 
 
 def test_parse_billing_row():
@@ -15,3 +15,18 @@ def test_parse_billing_row():
 def test_parse_billing_unknown_email():
     assert parse_billing({"rows": [{"Note": "not found"}]}) is None
     assert parse_billing({"rows": []}) is None
+
+
+def test_admin_email_validation_blocks_script_injection():
+    assert is_valid_admin_email("sneha@midships.io") and is_valid_admin_email(
+        "a.b+c@x-y.co.uk"
+    )
+    for bad in [
+        'a@b.com"; import os #',
+        "a@b.com\\",
+        "{{x}}@b.com",
+        "a b@c.com",
+        "a@b",
+        "",
+    ]:
+        assert not is_valid_admin_email(bad)

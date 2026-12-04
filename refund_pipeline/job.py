@@ -18,7 +18,7 @@ from core.config import settings
 from core.database import db_manager
 from core.orm import RefundRequest, RefundRequestEvent
 from core.redash import RedashError
-from dashboard.billing import get_billing_status
+from dashboard.billing import get_billing_status, is_valid_admin_email
 from hubspot_pipeline.client import HubSpotClient
 from refund_pipeline.engine import evaluate
 
@@ -116,6 +116,8 @@ async def process_ticket(
     steps: list[dict[str, Any]] = []
     if not email:
         passed, reason = False, "No admin email on the ticket"
+    elif not is_valid_admin_email(email):
+        passed, reason = False, "Admin email on the ticket is not a valid email address"
     else:
         try:
             billing = await get_billing_status(email)

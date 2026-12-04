@@ -104,3 +104,24 @@ def test_unknown_dropdown_name_uses_others():
         "blackops_account_name": "Others",
         "other_blackops_account_name": "New Co",
     }
+
+
+def test_injection_shaped_email_is_rejected_without_calling_redash():
+    called = []
+
+    async def boom(_):
+        called.append(1)
+
+    job.get_billing_status = boom
+    settings.REFUND_AUTOMATION_ENABLED = False
+    s = FakeSession()
+    bad = 'x@y.com"; import os; os.system("id") #'
+    asyncio.run(
+        job.process_ticket(
+            FakeHS(), s, {"id": "1", "properties": {"admin_email": bad}}, {}
+        )
+    )
+    row = next(o for o in s.added if hasattr(o, "outcome"))
+    assert (
+        not called and row.outcome == "rejected" and "not a valid email" in row.reason
+    )
