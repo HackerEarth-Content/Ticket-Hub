@@ -535,3 +535,50 @@ export interface DashboardData {
   sourceDistribution: SourceDistribution;
   eventVolume: EventVolume;
 }
+
+export type RefundOutcome = "approved" | "rejected" | "error_retrying" | "skipped";
+
+export interface RefundBilling {
+  account: string;
+  last_amount: string;
+  invoice_no: string;
+  invoice_pdf: string;
+  billing_period: string;
+}
+
+export interface RefundRuleStep {
+  step: string;
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface RefundRequestEvent {
+  at: string;
+  event: string;
+  detail: string | null;
+}
+
+export interface RefundRequest {
+  ticket_id: string;
+  subject: string | null;
+  admin_email: string | null;
+  account_name: string | null;
+  entered_finance_at: string | null;
+  processed_at: string | null;
+  outcome: RefundOutcome;
+  failed_step: string | null;
+  reason: string | null;
+  dry_run: boolean;
+  billing: RefundBilling | null;
+  steps: RefundRuleStep[];
+  attempts: number;
+  last_error: string | null;
+  events: RefundRequestEvent[];
+}
+
+export interface RefundRequests {
+  summary: { total: number; approved: number; rejected: number; retrying: number; skipped: number };
+  requests: RefundRequest[];
+  truncated: boolean;
+}

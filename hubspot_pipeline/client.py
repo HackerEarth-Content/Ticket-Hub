@@ -387,3 +387,107 @@ class HubSpotClient:
             r["from"]["id"]: [str(t["toObjectId"]) for t in r.get("to", [])]
             for r in data.get("results", [])
         }
+
+    # --- refund auto-review (refund_pipeline) ---------------------------------
+
+    async def search_refund_candidates(
+        self, stage_id: str, enter_prop: str
+    ) -> list[dict]:
+        """Support-pipeline tickets sitting in `stage_id` with refund_request = Yes."""
+        url = f"{_BASE}/crm/v3/objects/tickets/search"
+        body = {
+            "filterGroups": [
+                {
+                    "filters": [
+                        {
+                            "propertyName": "hs_pipeline",
+                            "operator": "EQ",
+                            "value": _SUPPORT_PIPELINE_ID,
+                        },
+                        {
+                            "propertyName": "hs_pipeline_stage",
+                            "operator": "EQ",
+                            "value": stage_id,
+                        },
+                        {
+                            "propertyName": "refund_request",
+                            "operator": "EQ",
+                            "value": "Yes",
+                        },
+                    ]
+                }
+            ],
+            "properties": [
+                "subject",
+                "admin_email",
+                "blackops_account_name",
+                "hs_pipeline_stage",
+                enter_prop,
+            ],
+            "limit": 100,
+        }
+        out: list[dict] = []
+        async with aiohttp.ClientSession() as session:
+            while True:
+                async with session.post(url, headers=_headers(), json=body) as resp:
+                    resp.raise_for_status()
+                    data = await resp.json()
+                out.extend(data.get("results", []))
+                after = data.get("paging", {}).get("next", {}).get("after")
+                if not after:
+                    return out
+                body["after"] = after
+
+    async def get_ticket_stage(self, ticket_id: str) -> str | None:
+        url = f"{_BASE}/crm/v3/objects/tickets/{ticket_id}?properties=hs_pipeline_stage"
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url, headers=_headers()) as resp:
+                resp.raise_for_status()
+                return (
+                    (await resp.json()).get("properties", {}).get("hs_pipeline_stage")
+                )
+
+    async def update_ticket(self, ticket_id: str, properties: dict[str, str]) -> None:
+        url = f"{_BASE}/crm/v3/objects/tickets/{ticket_id}"
+        async with aiohttp.ClientSession() as session:
+            async with session.patch(
+                url, headers=_headers(), json={"properties": properties}
+            ) as resp:
+                if resp.status >= 400:
+                    raise RuntimeError(
+                        f"HubSpot ticket update {resp.status}: {(await resp.text())[:300]}"
+                    )
+
+    async def add_ticket_note(self, ticket_id: str, body_html: str) -> None:
+        url = f"{_BASE}/crm/v3/objects/notes"
+        payload = {
+            "properties": {
+                "hs_note_body": body_html,
+                "hs_timestamp": str(int(time.time() * 1000)),
+            },
+            # 228 = HubSpot-defined note -> ticket association
+            "associations": [
+                {
+                    "to": {"id": ticket_id},
+                    "types": [
+                        {
+                            "associationCategory": "HUBSPOT_DEFINED",
+                            "associationTypeId": 228,
+                        }
+                    ],
+                }
+            ],
+        }
+        async with aiohttp.ClientSession() as session:
+            async with session.post(url, headers=_headers(), json=payload) as resp:
+                if resp.status >= 400:
+                    raise RuntimeError(
+                        f"HubSpot note create {resp.status}: {(await resp.text())[:300]}"
+                    )
+
+    async def fetch_dropdown_values(self, prop: str) -> set[str]:
+        url = f"{_BASE}/crm/v3/properties/tickets/{prop}"
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url, headers=_headers()) as resp:
+                resp.raise_for_status()
+                return {o["value"] for o in (await resp.json()).get("options", [])}

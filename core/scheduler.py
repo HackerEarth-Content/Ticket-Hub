@@ -22,6 +22,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from dashboard import cache as dashboard_cache
 from dashboard import frontline_metric_dashboard
 from hubspot_pipeline import pipeline
+from refund_pipeline import job as refund_job
 from wootric_pipeline import pipeline as wootric_pipeline
 
 logger = structlog.get_logger(__name__)
@@ -33,6 +34,17 @@ _JOB_ID = "incremental_sync"
 # drift (see pipeline.reconcile_pipeline_scope) before it's noticed.
 _RECONCILE_INTERVAL_MINUTES = 60
 _RECONCILE_JOB_ID = "pipeline_reconciliation"
+
+
+_REFUND_INTERVAL_MINUTES = 5
+_REFUND_JOB_ID = "refund_review"
+
+
+async def _refund_once() -> None:
+    try:
+        logger.info("refund_review_complete", **await refund_job.run_once())
+    except Exception:
+        logger.exception("refund_review_failed")
 
 
 async def _sync_once() -> None:
@@ -91,6 +103,13 @@ def start_scheduler() -> AsyncIOScheduler:
         _reconcile_once,
         IntervalTrigger(minutes=_RECONCILE_INTERVAL_MINUTES),
         id=_RECONCILE_JOB_ID,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        _refund_once,
+        IntervalTrigger(minutes=_REFUND_INTERVAL_MINUTES),
+        id=_REFUND_JOB_ID,
         max_instances=1,
         coalesce=True,
     )

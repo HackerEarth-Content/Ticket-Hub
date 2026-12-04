@@ -43,7 +43,9 @@ import { SlackReporterPieChart } from "./components/SlackReporterPieChart";
 import { SectionHeading } from "./components/SectionHeading";
 import { TabNav, type DashboardTab } from "./components/TabNav";
 import { api } from "./api";
+import { RefundRequestsCard } from "./components/RefundRequestsCard";
 import { useAuth } from "./hooks/useAuth";
+import { useRefundRequests } from "./hooks/useRefundRequests";
 import { useDashboardData } from "./hooks/useDashboardData";
 import { useFrontlineAgents } from "./hooks/useFrontlineAgents";
 import { useOnShiftNow } from "./hooks/useOnShiftNow";
@@ -66,6 +68,7 @@ export default function App() {
   const { live, sync, loading: liveLoading, syncing, syncError, syncNow } = useLiveStatus();
   const { data: frontlineMetricDashboard, loading: frontlineMetricDashboardLoading } =
     useFrontlineMetricDashboard(!!user, refreshTick);
+  const { data: refundRequests, loading: refundLoading } = useRefundRequests(period, !!user, refreshTick);
   const { agents, loading: agentsLoading, refresh: refreshAgents } = useFrontlineAgents(!!user);
   const { agents: onShiftAgents, loading: onShiftLoading, refresh: refreshOnShiftNow } = useOnShiftNow();
 
@@ -82,7 +85,7 @@ export default function App() {
   // visitors) -- if a signed-in user is on it and then signs out, bounce
   // back to overview instead of leaving them on a now-inaccessible tab.
   useEffect(() => {
-    if (!user && (tab === "frontline_metrics" || tab === "frontline_agents")) setTab("overview");
+    if (!user && (tab === "frontline_metrics" || tab === "frontline_agents" || tab === "refund_requests")) setTab("overview");
   }, [user, tab]);
 
   useEffect(() => {
@@ -428,6 +431,13 @@ export default function App() {
         <>
           <SectionHeading title="Frontline Agents" color="var(--accent-aqua)" />
           <FrontlineAgentsCard agents={agents} loading={agentsLoading} onChanged={handleAgentsChanged} />
+        </>
+      )}
+
+      {tab === "refund_requests" && user && (
+        <>
+          <SectionHeading title="Refund requests" color="var(--accent-orange)" />
+          <RefundRequestsCard data={refundRequests} loading={refundLoading} />
         </>
       )}
 

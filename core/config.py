@@ -23,6 +23,15 @@ class Settings(BaseSettings):
     WOOTRIC_CLIENT_SECRET: str = ""
     WOOTRIC_API_BASE: str = "https://api.wootric.com"
 
+    # Redash (VPN-only). Empty key = run_query raises RedashError instead of failing startup.
+    REDASH_API_KEY: str = ""
+    REDASH_BASE_URL: str = "https://he-metrics.hackerearth.com"
+
+    # Refund auto-review (refund_pipeline). Off = dry run: decisions are computed and logged
+    # but nothing is written to HubSpot. Flip on only after reviewing the dry-run output.
+    REFUND_AUTOMATION_ENABLED: bool = False
+    REFUND_AMOUNT_LIMIT: float = 400.0  # USD; refunds above this are sent back to Open
+
     # Auth (Google OAuth)
     USER_SECRET: str
     GOOGLE_CLIENT_ID: str

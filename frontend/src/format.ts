@@ -53,3 +53,11 @@ export function formatIstTime(iso: string | null): string {
 export function todayIstDate(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 }
+
+/** "04 Dec, 3:42 PM IST" -- absolute IST date + time. */
+export function formatIstDateTime(iso: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  const date = d.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" });
+  return `${date}, ${formatIstTime(iso)}`;
+}

@@ -266,3 +266,53 @@ class User(SQLAlchemyBaseUserTable[str], Base):
     oauth_accounts: Mapped[list[OAuthAccount]] = relationship(
         "OAuthAccount", lazy="joined", cascade="all, delete-orphan"
     )
+
+
+class RefundRequest(Base):
+    """One row per refund-request ticket the refund auto-review has looked at."""
+
+    __tablename__ = "refund_requests"
+
+    ticket_id: Mapped[str] = mapped_column(primary_key=True)
+    subject: Mapped[str | None]
+    admin_email: Mapped[str | None]
+    account_name: Mapped[str | None]
+    entered_finance_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True)
+    )
+    first_seen_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=text("now()")
+    )
+    processed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
+    # approved | rejected | error_retrying
+    outcome: Mapped[str]
+    failed_step: Mapped[str | None]
+    reason: Mapped[str | None]
+    dry_run: Mapped[bool] = mapped_column(server_default=text("true"))
+    # Redash values + per-rule results, kept as a snapshot of what the decision was based on.
+    billing: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    steps: Mapped[list[Any] | None] = mapped_column(JSONB)
+    attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    last_error: Mapped[str | None]
+
+    __table_args__ = (
+        Index("ix_refund_requests_entered_finance_at", "entered_finance_at"),
+    )
+
+
+class RefundRequestEvent(Base):
+    """Audit log: every action the refund auto-review takes on a ticket."""
+
+    __tablename__ = "refund_request_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    ticket_id: Mapped[str] = mapped_column(
+        ForeignKey("refund_requests.ticket_id", ondelete="CASCADE")
+    )
+    at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=text("now()")
+    )
+    event: Mapped[str]
+    detail: Mapped[str | None]
+
+    __table_args__ = (Index("ix_refund_request_events_ticket_id", "ticket_id"),)

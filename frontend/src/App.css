@@ -1541,3 +1541,35 @@ td.fmd-quarter-start {
 .fmd-table tbody tr:hover td.fmd-achieved {
   background: color-mix(in srgb, var(--accent-aqua) 14%, var(--surface-2));
 }
+
+/* ---- refund requests ---- */
+.refund-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.refund-filter {
+  font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  padding: 5px 10px; border-radius: 100px; color: var(--ink-2);
+  background: var(--surface-2); border: 1px solid var(--line);
+}
+.refund-filter.active { color: var(--ink-1, inherit); border-color: var(--accent-orange); background: color-mix(in srgb, var(--accent-orange) 14%, transparent); }
+.refund-filter .num { margin-left: 4px; opacity: 0.75; }
+.refund-expand { background: none; border: 0; cursor: pointer; font-size: 14px; color: var(--ink-2); padding: 2px 6px; }
+.refund-row.open td { background: var(--surface-2); }
+.refund-detail-row > td { background: var(--surface-2); padding: 0; }
+.refund-detail { display: grid; grid-template-columns: 1.1fr 1fr 1.3fr; gap: 20px; padding: 16px 18px; }
+@media (max-width: 900px) { .refund-detail { grid-template-columns: 1fr; } }
+.refund-detail h4 { margin: 0 0 8px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.refund-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.refund-steps li { display: flex; gap: 10px; align-items: flex-start; }
+.refund-step-mark {
+  flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 12px; font-weight: 700; color: #fff;
+}
+.refund-steps .pass .refund-step-mark { background: var(--status-good); }
+.refund-steps .fail .refund-step-mark { background: var(--status-critical); }
+.refund-step-label { font-size: 13px; font-weight: 600; }
+.refund-reason { margin: 10px 0 0; font-size: 12.5px; color: var(--status-critical); }
+.refund-dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 13px; }
+.refund-dl dt { color: var(--ink-3); }
+.refund-dl dd { margin: 0; font-weight: 600; word-break: break-word; }
+.refund-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12.5px; }
+.refund-log li { display: grid; grid-template-columns: 110px 1fr; gap: 10px; }
+.refund-log-time { color: var(--ink-3); font-variant-numeric: tabular-nums; }

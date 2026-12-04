@@ -16,6 +16,7 @@ from dashboard import (
     frontline,
     frontline_agents,
     frontline_metric_dashboard,
+    refund_requests,
     slack_issues,
     utils,
 )
@@ -28,6 +29,15 @@ PeriodParam = Query(
     "week",
     pattern=r"^(today|yesterday|week|month|custom:\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2})$",
 )
+
+
+@router.get("/refund-requests")
+async def refund_requests_list(
+    period: str = PeriodParam,
+    session: AsyncSession = Depends(get_session),
+    user=Depends(current_active_user),
+):
+    return await refund_requests.get_refund_requests(session, period)
 
 
 @router.get("/live/today")

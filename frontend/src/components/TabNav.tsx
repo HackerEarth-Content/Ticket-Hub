@@ -8,7 +8,8 @@ export type DashboardTab =
   | "events"
   | "content_oncall"
   | "frontline_metrics"
-  | "frontline_agents";
+  | "frontline_agents"
+  | "refund_requests";
 
 const TABS: { key: DashboardTab; label: string; sub: string; accent: string; requiresAuth?: boolean }[] = [
   { key: "overview", label: "Overview", sub: "Org-wide", accent: "var(--accent-blue)" },
@@ -29,6 +30,13 @@ const TABS: { key: DashboardTab; label: string; sub: string; accent: string; req
     label: "Frontline Agents",
     sub: "Shift timings",
     accent: "var(--accent-aqua)",
+    requiresAuth: true,
+  },
+  {
+    key: "refund_requests",
+    label: "Refund requests",
+    sub: "Finance auto-review",
+    accent: "var(--accent-orange)",
     requiresAuth: true,
   },
 ];

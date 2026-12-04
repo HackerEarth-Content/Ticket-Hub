@@ -26,6 +26,7 @@ import type {
   OnShiftAgent,
   Period,
   Pipelines,
+  RefundRequests,
   ResolutionByPriority,
   ResolutionOwnership,
   SlackIssues,
@@ -126,6 +127,7 @@ export const api = {
   fcr: (period: Period) => get<FrontlineFcr>("/frontline/fcr", { period }),
   resolutionOwnership: (period: Period) =>
     get<ResolutionOwnership>("/frontline/resolution-ownership", { period }),
+  refundRequests: (period: Period) => get<RefundRequests>("/refund-requests", { period }),
   frontlineMetricDashboard: () => get<FrontlineMetricDashboard>("/frontline/metric-dashboard"),
   dashboardLinks: () => get<DashboardLink[]>("/frontline/metric-dashboard/links"),
   addDashboardLink: (name: string, url: string) =>
