@@ -180,3 +180,27 @@ def test_slack_message_neutralises_feed_text_and_tags_only_p0():
     p0 = slack.format_advisory(N(priority="P0", title="<!channel> hi", **base))
     assert "<!channel>" not in p0 and "<@UATTACKER>" not in p0 and "cc <@UOWNER>" in p0
     assert "cc" not in slack.format_advisory(N(priority="P1", title="t", **base))
+
+
+def test_urls_cannot_break_out_of_a_slack_link():
+    from types import SimpleNamespace as N
+
+    from advisory_pipeline import slack
+    from advisory_pipeline.parsers import safe_url
+
+    evil = "https://a.example/x><!channel><https://b.example/y|click"
+    assert safe_url(evil) is None and safe_url("https://a.example/a b") is None
+    msg = slack.format_advisory(
+        N(
+            priority="P1",
+            title="t",
+            url=evil,
+            kev=False,
+            cvss=None,
+            epss=None,
+            reason=None,
+            sources=[{"name": "F"}],
+        )
+    )
+    assert "<!channel>" not in msg and "|click" not in msg
+    assert safe_url("https://a.example/p?q=1&r=2") == "https://a.example/p?q=1&r=2"

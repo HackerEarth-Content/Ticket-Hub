@@ -6,6 +6,7 @@ Send a test message:  python -m advisory_pipeline.slack"""
 from __future__ import annotations
 
 import asyncio
+from urllib.parse import quote
 
 import httpx
 import structlog
@@ -25,6 +26,12 @@ def _esc(text: str | None) -> str:
     return (text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def _esc_url(url: str) -> str:
+    """Belt and braces on top of parsers.safe_url (older stored rows predate it): nothing in a URL may close the
+    <url|text> link or start a new Slack token."""
+    return quote(url, safe=":/?#[]@!$&'()*+,;=%~-._").replace("&", "&amp;")
+
+
 def format_advisory(a, escalated: bool = False) -> str:
     badges = ["*P0*" if a.priority == "P0" else f"*{a.priority}*"]
     if a.kev:
@@ -36,7 +43,7 @@ def format_advisory(a, escalated: bool = False) -> str:
     if escalated:
         badges.append("escalated")
     title = _esc(a.title).replace("|", "¦")
-    title = f"<{a.url}|{title}>" if a.url else title
+    title = f"<{_esc_url(a.url)}|{title}>" if a.url else title
     icon = ":rotating_light:" if a.priority == "P0" else ":information_source:"
     lines = [f"{icon} {' · '.join(badges)}", title]
     if a.reason:

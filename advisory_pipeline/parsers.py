@@ -30,9 +30,16 @@ class Item:
 
 
 def safe_url(url: str | None) -> str | None:
-    """Feed links are untrusted: only http(s) survives (blocks javascript:/data: links)."""
+    """Feed links are untrusted: only plain http(s) survives (blocks javascript:/data: links and characters
+    that could break out of an href or a Slack <url|text> link)."""
     u = (url or "").strip()
-    return u if u.lower().startswith(("http://", "https://")) else None
+    if (
+        not u.lower().startswith(("http://", "https://"))
+        or any(c in u for c in "<>| \"'\\")
+        or any(ord(c) < 32 for c in u)
+    ):
+        return None
+    return u
 
 
 def find_cves(*texts: str) -> list[str]:
