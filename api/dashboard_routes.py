@@ -8,7 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.users import current_active_user, current_active_user_optional
+from pydantic import BaseModel, Field
+
 from dashboard import (
+    advisories,
     backline,
     customers,
     events,
@@ -38,6 +41,35 @@ async def refund_requests_list(
     user=Depends(current_active_user),
 ):
     return await refund_requests.get_refund_requests(session, period)
+
+
+@router.get("/advisories")
+async def advisories_list(
+    period: str = PeriodParam,
+    session: AsyncSession = Depends(get_session),
+    user=Depends(current_active_user),
+):
+    return await advisories.get_advisories(session, period)
+
+
+class AdvisoryUpdate(BaseModel):
+    status: str = Field(pattern="^(open|acknowledged|resolved)$")
+    note: str | None = Field(default=None, max_length=1000)
+
+
+@router.patch("/advisories/{advisory_id}")
+async def advisory_update(
+    advisory_id: str,
+    body: AdvisoryUpdate,
+    session: AsyncSession = Depends(get_session),
+    user=Depends(current_active_user),
+):
+    row = await advisories.update_advisory(
+        session, advisory_id, body.status, body.note, user.email
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Advisory not found")
+    return row
 
 
 @router.get("/live/today")

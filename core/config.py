@@ -32,6 +32,21 @@ class Settings(BaseSettings):
     REFUND_AUTOMATION_ENABLED: bool = False
     REFUND_AMOUNT_LIMIT: float = 400.0  # USD; refunds above this are sent back to Open
 
+    # Security advisories (advisory_pipeline). Model/Slack settings are optional: without
+    # OPENAI_API_KEY unscored news items are skipped; without the webhook (or with the flag off)
+    # flagged advisories only show on the dashboard and nothing is posted.
+    ADVISORY_POLLING_ENABLED: bool = True
+    ADVISORY_LLM_MODEL: str = "gpt-4o-mini"
+    ADVISORY_LLM_DAILY_CALLS: int = 200
+    ADVISORY_SLACK_ENABLED: bool = False
+    ADVISORY_SLACK_WEBHOOK_URL: str = ""
+    # Raw Slack mention text prepended to P0 posts, e.g. "<@U123> <@U456>".
+    ADVISORY_SLACK_MENTIONS: str = ""
+    # Extra mention for KEV entries (registry: ITOps is paged directly), e.g. "<@U789>".
+    ADVISORY_SLACK_KEV_MENTIONS: str = ""
+    NVD_API_KEY: str = ""
+    GITHUB_TOKEN: str = ""
+
     # Auth (Google OAuth)
     USER_SECRET: str
     GOOGLE_CLIENT_ID: str

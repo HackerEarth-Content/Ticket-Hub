@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import "./theme.css";
 import "./App.css";
 import { ActiveAgentsStrip } from "./components/ActiveAgentsStrip";
@@ -54,6 +54,8 @@ import { useLiveStatus } from "./hooks/useLiveStatus";
 import { useTheme } from "./hooks/useTheme";
 import type { Period } from "./types";
 
+const AdvisoriesSection = lazy(() => import("./advisories/AdvisoriesSection"));
+
 export default function App() {
   const [period, setPeriod] = useState<Period>("week");
   const [tab, setTab] = useState<DashboardTab>("overview");
@@ -85,7 +87,7 @@ export default function App() {
   // visitors) -- if a signed-in user is on it and then signs out, bounce
   // back to overview instead of leaving them on a now-inaccessible tab.
   useEffect(() => {
-    if (!user && (tab === "frontline_metrics" || tab === "frontline_agents" || tab === "refund_requests")) setTab("overview");
+    if (!user && (tab === "frontline_metrics" || tab === "frontline_agents" || tab === "refund_requests" || tab === "advisories")) setTab("overview");
   }, [user, tab]);
 
   useEffect(() => {
@@ -438,6 +440,15 @@ export default function App() {
         <>
           <SectionHeading title="Refund requests" color="var(--accent-orange)" />
           <RefundRequestsCard data={refundRequests} loading={refundLoading} />
+        </>
+      )}
+
+      {tab === "advisories" && user && (
+        <>
+          <SectionHeading title="Security advisories" color="var(--accent-magenta)" />
+          <Suspense fallback={<div className="skeleton" style={{ height: 180, width: "100%" }} />}>
+            <AdvisoriesSection period={period} refreshKey={refreshTick} />
+          </Suspense>
         </>
       )}
 

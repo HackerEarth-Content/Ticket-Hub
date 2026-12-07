@@ -1,0 +1,241 @@
+"""Advisory polling job. Every tick it polls the feeds that are due, keeps only items newer than the
+feed's last successful poll, scores them (rules -> EPSS -> AI for unscored), and stores/posts only the
+P0/P1 ones. Nothing about a poll itself is stored except the per-feed health row."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import structlog
+
+from advisory_pipeline import llm, slack
+from advisory_pipeline.engine import (
+    NEEDS_AI,
+    Decision,
+    classify,
+    more_urgent,
+    primary_id,
+)
+from advisory_pipeline.parsers import Item, parse_feed, parse_ghsa, parse_kev, parse_nvd
+from advisory_pipeline.sources import SOURCES, Source
+from core.config import settings
+from core.database import db_manager
+from core.orm import Advisory, AdvisorySource
+
+logger = structlog.get_logger(__name__)
+
+_FIRST_RUN_LOOKBACK = timedelta(
+    days=3
+)  # don't flood Slack with a feed's whole history on first poll
+_OVERLAP = timedelta(hours=1)
+_SILENT_AFTER = timedelta(days=14)
+_MAX_NEW_PER_SOURCE = 40
+_UA = {"User-Agent": "TicketHub-AdvisoryPoller/1.0"}
+_last_polled: dict[
+    str, datetime
+] = {}  # in-memory only: restart just polls everything once
+
+
+async def _fetch(http: httpx.AsyncClient, src: Source, since: datetime) -> list[Item]:
+    headers, params = dict(_UA), {}
+    if src.kind == "ghsa" and settings.GITHUB_TOKEN:
+        headers["Authorization"] = f"Bearer {settings.GITHUB_TOKEN}"
+    if src.kind == "nvd":
+        fmt = "%Y-%m-%dT%H:%M:%S.000"
+        now = datetime.now(timezone.utc)
+        params = {"pubStartDate": since.strftime(fmt), "pubEndDate": now.strftime(fmt)}
+        if settings.NVD_API_KEY:
+            headers["apiKey"] = settings.NVD_API_KEY
+    # httpx replaces the URL's own query string when params is passed, even if empty
+    r = await http.get(
+        src.url, headers=headers, **({"params": params} if params else {})
+    )
+    r.raise_for_status()
+    if src.kind == "kev":
+        return parse_kev(r.text)
+    if src.kind == "nvd":
+        return parse_nvd(r.text)
+    if src.kind == "ghsa":
+        return parse_ghsa(src.id, r.text)
+    return parse_feed(src.id, r.text)
+
+
+async def fetch_epss(
+    http: httpx.AsyncClient, cves: list[str]
+) -> dict[str, tuple[float, float]]:
+    out: dict[str, tuple[float, float]] = {}
+    for i in range(0, len(cves), 100):
+        try:
+            r = await http.get(
+                "https://api.first.org/data/v1/epss",
+                params={"cve": ",".join(cves[i : i + 100])},
+            )
+            r.raise_for_status()
+            for d in r.json().get("data", []):
+                out[d["cve"]] = (float(d["epss"]), float(d["percentile"]))
+        except Exception:
+            logger.exception(
+                "advisory_epss_failed"
+            )  # EPSS only ever upgrades; missing is safe
+    return out
+
+
+async def _score(
+    http: httpx.AsyncClient, src: Source, items: list[Item]
+) -> tuple[list[tuple[Item, Decision, tuple | None]], bool]:
+    """(flagged, ai_failed). ai_failed means some unscored items got no AI answer, so the caller must not
+    advance the feed's clock past them."""
+    epss = await fetch_epss(http, sorted({c for it in items for c in it.cve_ids}))
+    flagged, unscored = [], []
+    for it in items:
+        e = max((epss[c] for c in it.cve_ids if c in epss), default=None)
+        d = classify(it, e[0] if e else None, require_epss=src.require_epss)
+        if isinstance(d, Decision):
+            flagged.append((it, d, e))
+        elif d == NEEDS_AI and src.ai:
+            unscored.append((it, e))
+    # Without a dependency list we can't tell if a GHSA/NVD item affects us, so those feeds never page Slack on their own.
+    if src.max_priority == "P1":
+        flagged = [
+            (it, Decision("P1", d.reason, d.method) if d.priority == "P0" else d, e)
+            for it, d, e in flagged
+        ]
+    ai, ai_failed = await llm.classify_items([it for it, _ in unscored])
+    for i, (it, e) in enumerate(unscored):
+        d = ai.get(i)
+        if d is None and ai_failed and src.tier == "P0":
+            d = Decision(
+                src.tier, f"{src.name} (no AI classification available)", "source_tier"
+            )
+        if d:
+            flagged.append((it, d, e))
+    return flagged, ai_failed
+
+
+async def _store(
+    session, it: Item, d: Decision, epss: tuple | None, src: Source
+) -> None:
+    aid = primary_id(it)
+    link = {"source": src.id, "name": src.name, "url": it.url}
+    row = await session.get(Advisory, aid)
+    escalated = False
+    if row is None:
+        row = Advisory(
+            id=aid,
+            title=it.title,
+            url=it.url,
+            priority=d.priority,
+            reason=d.reason,
+            method=d.method,
+            kev=it.kev,
+            cvss=it.cvss,
+            epss=epss[0] if epss else None,
+            epss_percentile=epss[1] if epss else None,
+            cve_ids=it.cve_ids,
+            sources=[link],
+            published_at=it.published,
+            status="open",
+        )
+        session.add(row)
+    else:
+        if all(s["source"] != src.id for s in row.sources):
+            row.sources = [*row.sources, link]
+        row.kev = row.kev or it.kev
+        row.cvss = row.cvss if row.cvss is not None else it.cvss
+        if epss and row.epss is None:
+            row.epss, row.epss_percentile = epss
+        if more_urgent(d.priority, row.priority):
+            row.priority, row.reason, row.method, row.status = (
+                d.priority,
+                d.reason,
+                d.method,
+                "open",
+            )
+            row.slack_posted_at = None  # re-announce at the higher priority
+            escalated = True
+        elif row.slack_posted_at is not None:
+            return
+    # P1 is dashboard-only (registry: P1 posts only on an asset match, which we don't have); P0 posts.
+    if (
+        row.priority == "P0"
+        and row.slack_posted_at is None
+        and await slack.post(slack.format_advisory(row, escalated))
+    ):
+        row.slack_posted_at = datetime.now(timezone.utc)
+
+
+async def _health_alert(session, row: AdvisorySource, now: datetime) -> None:
+    """Silent feed = missed advisories. Alert when it has errored, or posted nothing, for 14 days."""
+    last_ok = row.last_ok_at or row.first_seen_at
+    last_item = row.last_item_at or row.first_seen_at
+    if (now - last_ok < _SILENT_AFTER and now - last_item < _SILENT_AFTER) or (
+        row.health_alerted_at and now - row.health_alerted_at < _SILENT_AFTER
+    ):
+        return
+    why = "erroring" if row.last_error else "silent"
+    if await slack.post(slack.format_feed_alert(row.name, why, row.last_error)):
+        row.health_alerted_at = now
+
+
+async def run_once() -> dict[str, int]:
+    now = datetime.now(timezone.utc)
+    stats = {"polled": 0, "items": 0, "flagged": 0, "errors": 0}
+    async with (
+        httpx.AsyncClient(timeout=30, follow_redirects=True) as http,
+        db_manager.session_factory()() as session,
+    ):
+        for src in SOURCES:
+            if (last := _last_polled.get(src.id)) and now - last < timedelta(
+                minutes=src.every_min
+            ) - timedelta(seconds=30):
+                continue
+            _last_polled[src.id] = now
+            row = await session.get(AdvisorySource, src.id)
+            if row is None:
+                row = AdvisorySource(
+                    id=src.id, name=src.name, tier=src.tier, first_seen_at=now
+                )
+                session.add(row)
+            since = (
+                (row.last_ok_at - _OVERLAP)
+                if row.last_ok_at
+                else now - _FIRST_RUN_LOOKBACK
+            )
+            try:
+                items = await _fetch(http, src, since)
+                new = [i for i in items if i.published and i.published >= since]
+                new.sort(key=lambda i: i.published, reverse=True)
+                if src.ai:  # the cap protects LLM spend; non-AI feeds (NVD) are scored by rules only
+                    new = new[:_MAX_NEW_PER_SOURCE]
+                flagged, ai_failed = await _score(http, src, new)
+                for it, d, e in flagged:
+                    await _store(session, it, d, e, src)
+                if ai_failed:
+                    # Keep last_ok_at where it was: the window re-covers these items next poll (stored items are
+                    # idempotent and never re-post), instead of silently losing the ones the AI couldn't judge.
+                    row.last_error = (
+                        "AI classification unavailable; will retry next poll"
+                    )
+                else:
+                    row.last_ok_at, row.last_error = now, None
+                    if new:
+                        row.last_item_at = now
+                stats["items"] += len(new)
+                stats["flagged"] += len(flagged)
+            except Exception as exc:
+                await session.rollback()
+                # rollback expired the row; re-fetch to record the failure
+                row = await session.get(AdvisorySource, src.id) or AdvisorySource(
+                    id=src.id, name=src.name, tier=src.tier, first_seen_at=now
+                )
+                row.last_error = f"{type(exc).__name__}: {exc}"[:300]
+                session.add(row)
+                stats["errors"] += 1
+                logger.warning(
+                    "advisory_source_failed", source=src.id, error=row.last_error
+                )
+            stats["polled"] += 1
+            await _health_alert(session, row, now)
+            await session.commit()
+    return stats

@@ -316,3 +316,60 @@ class RefundRequestEvent(Base):
     detail: Mapped[str | None]
 
     __table_args__ = (Index("ix_refund_request_events_ticket_id", "ticket_id"),)
+
+
+class Advisory(Base):
+    """A security advisory flagged P0/P1 by advisory_pipeline. Unflagged items are never stored;
+    the primary key (CVE id, else "<source>:<guid>") is the cross-source dedupe."""
+
+    __tablename__ = "advisories"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    title: Mapped[str]
+    url: Mapped[str | None]
+    priority: Mapped[str]  # P0 | P1
+    reason: Mapped[str | None]
+    method: Mapped[str]  # rule | ai | source_tier
+    kev: Mapped[bool] = mapped_column(server_default=text("false"))
+    cvss: Mapped[float | None]
+    epss: Mapped[float | None]
+    epss_percentile: Mapped[float | None]
+    cve_ids: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    # [{"source": id, "name": label, "url": link}] -- one entry per source that reported it.
+    sources: Mapped[list[Any]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb")
+    )
+    published_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
+    first_flagged_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=text("now()")
+    )
+    slack_posted_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
+    status: Mapped[str] = mapped_column(
+        server_default=text("'open'")
+    )  # open | acknowledged | resolved
+    note: Mapped[str | None]
+    actioned_by: Mapped[str | None]
+    actioned_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
+
+    __table_args__ = (
+        Index("ix_advisories_first_flagged_at", "first_flagged_at"),
+        Index("ix_advisories_status", "status"),
+    )
+
+
+class AdvisorySource(Base):
+    """One row per polled feed, updated in place (no run history) -- drives the feed-health strip
+    and the "silent for 14 days" alert."""
+
+    __tablename__ = "advisory_sources"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    tier: Mapped[str]
+    first_seen_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=text("now()")
+    )
+    last_ok_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
+    last_item_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
+    last_error: Mapped[str | None]
+    health_alerted_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))

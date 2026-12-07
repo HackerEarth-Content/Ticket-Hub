@@ -1,3 +1,4 @@
+import type { Advisories, AdvisoryStatus } from "./advisories/types";
 import type {
   AgentKpi,
   BacklineAePerformance,
@@ -69,7 +70,7 @@ async function post<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-async function sendJson<T>(method: "POST" | "PUT", path: string, body: unknown): Promise<T> {
+async function sendJson<T>(method: "POST" | "PUT" | "PATCH", path: string, body: unknown): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers: { "Content-Type": "application/json" },
@@ -127,6 +128,9 @@ export const api = {
   fcr: (period: Period) => get<FrontlineFcr>("/frontline/fcr", { period }),
   resolutionOwnership: (period: Period) =>
     get<ResolutionOwnership>("/frontline/resolution-ownership", { period }),
+  advisories: (period: Period) => get<Advisories>("/advisories", { period }),
+  updateAdvisory: (id: string, status: AdvisoryStatus, note: string) =>
+    sendJson<unknown>("PATCH", `/advisories/${encodeURIComponent(id)}`, { status, note: note || null }),
   refundRequests: (period: Period) => get<RefundRequests>("/refund-requests", { period }),
   frontlineMetricDashboard: () => get<FrontlineMetricDashboard>("/frontline/metric-dashboard"),
   dashboardLinks: () => get<DashboardLink[]>("/frontline/metric-dashboard/links"),

@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 
 export type DashboardTab =
   | "overview"
@@ -9,7 +9,8 @@ export type DashboardTab =
   | "content_oncall"
   | "frontline_metrics"
   | "frontline_agents"
-  | "refund_requests";
+  | "refund_requests"
+  | "advisories";
 
 const TABS: { key: DashboardTab; label: string; sub: string; accent: string; requiresAuth?: boolean }[] = [
   { key: "overview", label: "Overview", sub: "Org-wide", accent: "var(--accent-blue)" },
@@ -39,6 +40,13 @@ const TABS: { key: DashboardTab; label: string; sub: string; accent: string; req
     accent: "var(--accent-orange)",
     requiresAuth: true,
   },
+  {
+    key: "advisories",
+    label: "Security advisories",
+    sub: "InfoSec feeds",
+    accent: "var(--accent-magenta)",
+    requiresAuth: true,
+  },
 ];
 
 interface Props {
@@ -54,8 +62,13 @@ interface Props {
  * not just their content -- there's nothing team-internal to advertise. */
 export function TabNav({ active, onChange, isLoggedIn }: Props) {
   const visibleTabs = TABS.filter((t) => !t.requiresAuth || isLoggedIn);
+  const navRef = useRef<HTMLElement>(null);
+  // Keep the active tab visible when the row is scrolled (e.g. after switching via a link).
+  useEffect(() => {
+    navRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active]);
   return (
-    <nav className="tab-nav" role="tablist" aria-label="Dashboard sections">
+    <nav ref={navRef} className="tab-nav" role="tablist" aria-label="Dashboard sections">
       {visibleTabs.map((t) => (
         <button
           key={t.key}

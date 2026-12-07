@@ -22,6 +22,8 @@ from apscheduler.triggers.interval import IntervalTrigger
 from dashboard import cache as dashboard_cache
 from dashboard import frontline_metric_dashboard
 from hubspot_pipeline import pipeline
+from advisory_pipeline import job as advisory_job
+from core.config import settings
 from refund_pipeline import job as refund_job
 from wootric_pipeline import pipeline as wootric_pipeline
 
@@ -38,6 +40,19 @@ _RECONCILE_JOB_ID = "pipeline_reconciliation"
 
 _REFUND_INTERVAL_MINUTES = 5
 _REFUND_JOB_ID = "refund_review"
+
+
+_ADVISORY_INTERVAL_MINUTES = (
+    15  # each feed has its own cadence (advisory_pipeline.sources); this is the tick
+)
+_ADVISORY_JOB_ID = "advisory_poll"
+
+
+async def _advisory_once() -> None:
+    try:
+        logger.info("advisory_poll_complete", **await advisory_job.run_once())
+    except Exception:
+        logger.exception("advisory_poll_failed")
 
 
 async def _refund_once() -> None:
@@ -113,5 +128,13 @@ def start_scheduler() -> AsyncIOScheduler:
         max_instances=1,
         coalesce=True,
     )
+    if settings.ADVISORY_POLLING_ENABLED:
+        scheduler.add_job(
+            _advisory_once,
+            IntervalTrigger(minutes=_ADVISORY_INTERVAL_MINUTES),
+            id=_ADVISORY_JOB_ID,
+            max_instances=1,
+            coalesce=True,
+        )
     scheduler.start()
     return scheduler
