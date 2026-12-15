@@ -185,6 +185,7 @@ export function AdvisoryTable({ rows, onUpdate }: Props) {
                     ) : (
                       a.title
                     )}
+                    {a.affected_tools.length > 0 && <span className="chip critical" title="Mentions a tool in the IT registry">Affects {a.affected_tools.join(", ")}</span>}
                     <div className="card-sub">{a.sources.map((s) => s.name).join(" · ")}</div>
                   </td>
                   <td>

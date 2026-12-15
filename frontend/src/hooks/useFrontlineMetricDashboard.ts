@@ -21,14 +21,14 @@ export function useFrontlineMetricDashboard(isLoggedIn: boolean, refreshKey = 0)
       return;
     }
     let cancelled = false;
-    setState((s) => ({ ...s, loading: true }));
+    setState((s) => (s.data ? s : { ...s, loading: true })); // background refresh keeps the table
     api
       .frontlineMetricDashboard()
       .then((data) => {
         if (!cancelled) setState({ loading: false, data });
       })
       .catch(() => {
-        if (!cancelled) setState({ loading: false, data: null });
+        if (!cancelled) setState((s) => ({ loading: false, data: s.data }));
       });
     return () => {
       cancelled = true;

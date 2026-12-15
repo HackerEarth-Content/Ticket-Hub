@@ -19,6 +19,7 @@ export interface Advisory {
   epss: number | null;
   epss_percentile: number | null;
   cve_ids: string[];
+  affected_tools: string[];
   sources: AdvisorySourceLink[];
   published_at: string | null;
   first_flagged_at: string;

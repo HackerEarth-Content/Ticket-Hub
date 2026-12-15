@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { Period } from "../types";
 import type { Advisories, AdvisoryStatus } from "./types";
@@ -11,11 +11,14 @@ export function useAdvisories(period: Period, enabled: boolean, refreshKey = 0) 
     error: false,
   });
 
+  const shown = useRef<string | null>(null); // period whose data is on screen
+
   const load = useCallback(
     async (silent: boolean) => {
       if (!silent) setState((s) => ({ ...s, loading: true, error: false }));
       try {
         setState({ loading: false, data: await api.advisories(period), error: false });
+        shown.current = period;
       } catch {
         setState((s) => ({ loading: false, data: silent ? s.data : null, error: true }));
       }
@@ -28,8 +31,8 @@ export function useAdvisories(period: Period, enabled: boolean, refreshKey = 0) 
       setState({ loading: false, data: null, error: false });
       return;
     }
-    void load(false);
-  }, [load, enabled, refreshKey]);
+    void load(shown.current === period); // same period = background refresh, no skeleton
+  }, [load, enabled, refreshKey, period]);
 
   /** Saves the triage action, then re-reads silently so counts/ordering stay server-truth without a flash. */
   const update = useCallback(

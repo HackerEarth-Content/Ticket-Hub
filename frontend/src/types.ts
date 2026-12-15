@@ -1,9 +1,21 @@
 export type Period = "today" | "yesterday" | "week" | "month" | `custom:${string}:${string}`;
 
+export type Role = "super_admin" | "support" | "infosec";
+
 export interface CurrentUser {
   id: string;
   email: string;
   name: string | null;
+  /** null = signed in but not (or no longer) on the access list. */
+  role: Role | null;
+}
+
+export interface AccessMember {
+  email: string;
+  name: string | null;
+  role: Role;
+  added_by: string | null;
+  added_at: string;
 }
 
 export interface LiveToday {

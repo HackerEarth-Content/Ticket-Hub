@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { CurrentUser, Period, SyncStatus } from "../types";
 import { formatIstTime, formatNumber, formatRelativeTime, todayIstDate } from "../format";
 
@@ -28,9 +28,10 @@ interface Props {
   theme: "light" | "dark";
   onToggleTheme: () => void;
   user: CurrentUser | null;
-  onLogout: () => void;
-  onExport: () => void;
-  exporting: boolean;
+  onOpenProfile: () => void;
+  profileActive: boolean;
+  /** Hides everything that belongs to the support dashboards (date range, sync) for InfoSec members. */
+  showSupportControls: boolean;
 }
 
 export function Header({
@@ -42,10 +43,10 @@ export function Header({
   onSyncNow,
   theme,
   user,
-  onLogout,
   onToggleTheme,
-  onExport,
-  exporting,
+  onOpenProfile,
+  profileActive,
+  showSupportControls,
 }: Props) {
   const stale = sync?.last_synced_at
     ? Date.now() - new Date(sync.last_synced_at).getTime() > 30 * 60_000
@@ -55,19 +56,6 @@ export function Header({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [draftStart, setDraftStart] = useState(customRange?.[0] ?? "");
   const [draftEnd, setDraftEnd] = useState(customRange?.[1] ?? "");
-
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!menuOpen) return;
-    function onClickOutside(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", onClickOutside);
-    return () => document.removeEventListener("mousedown", onClickOutside);
-  }, [menuOpen]);
 
   function applyCustomRange() {
     if (!draftStart || !draftEnd) return;
@@ -89,6 +77,8 @@ export function Header({
         </div>
       </div>
       <div className="toolbar">
+        {showSupportControls && (
+          <>
         <div className="sync-chip" title={syncError ?? undefined}>
           <span className={`sync-dot ${stale || syncError ? "stale" : ""}`} />
           {sync
@@ -106,6 +96,8 @@ export function Header({
         >
           {syncing ? "⏳" : "🔄"}
         </button>
+          </>
+        )}
         <div className="period-group-wrap">
           <div className="period-group" role="group" aria-label="Date range">
             {PERIODS.map((p) => (
@@ -170,41 +162,15 @@ export function Header({
           {theme === "light" ? "🌙" : "☀️"}
         </button>
         {user ? (
-          <div className="auth-menu-wrap" ref={menuRef}>
-            <button
-              className="auth-menu-trigger"
-              onClick={() => setMenuOpen((o) => !o)}
-              aria-label={`Account menu for ${user.name ?? user.email}`}
-              aria-expanded={menuOpen}
-              title={user.email}
-            >
-              <span className="auth-chip-avatar">{(user.name ?? user.email)[0].toUpperCase()}</span>
-            </button>
-            {menuOpen && (
-              <div className="auth-menu">
-                <div className="auth-menu-name">{user.name ?? user.email}</div>
-                <button
-                  className="auth-menu-item"
-                  disabled={exporting}
-                  onClick={() => {
-                    onExport();
-                    setMenuOpen(false);
-                  }}
-                >
-                  {exporting ? "⏳ Exporting…" : "⬇️ Export this period"}
-                </button>
-                <button
-                  className="auth-menu-item auth-menu-signout"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onLogout();
-                  }}
-                >
-                  Sign out
-                </button>
-              </div>
-            )}
-          </div>
+          <button
+            className="auth-menu-trigger"
+            onClick={onOpenProfile}
+            aria-label={`Profile and access for ${user.name ?? user.email}`}
+            aria-current={profileActive ? "page" : undefined}
+            title={user.email}
+          >
+            <span className="auth-chip-avatar">{(user.name ?? user.email)[0].toUpperCase()}</span>
+          </button>
         ) : (
           <a className="signin-btn" href="/api/auth/google/login">
             <svg width="15" height="15" viewBox="0 0 18 18" aria-hidden="true">

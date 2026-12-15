@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import "./theme.css";
 import "./App.css";
 import { ActiveAgentsStrip } from "./components/ActiveAgentsStrip";
@@ -41,7 +41,8 @@ import { SlackOverviewCard } from "./components/SlackOverviewCard";
 import { SlackPriorityCard } from "./components/SlackPriorityCard";
 import { SlackReporterPieChart } from "./components/SlackReporterPieChart";
 import { SectionHeading } from "./components/SectionHeading";
-import { TabNav, type DashboardTab } from "./components/TabNav";
+import { canSupport } from "./access";
+import { TabNav, canOpen, homeTab, isDashboardTab, type DashboardTab } from "./components/TabNav";
 import { api } from "./api";
 import { RefundRequestsCard } from "./components/RefundRequestsCard";
 import { useAuth } from "./hooks/useAuth";
@@ -55,24 +56,37 @@ import { useTheme } from "./hooks/useTheme";
 import type { Period } from "./types";
 
 const AdvisoriesSection = lazy(() => import("./advisories/AdvisoriesSection"));
+const ItToolsSection = lazy(() => import("./itTools/ItToolsSection"));
+const ProfilePage = lazy(() => import("./profile/ProfilePage"));
 
 export default function App() {
   const [period, setPeriod] = useState<Period>("week");
-  const [tab, setTab] = useState<DashboardTab>("overview");
+  // The open section lives in the URL hash, so a refresh, remount or shared link lands back where you were.
+  const [tab, setTabState] = useState<DashboardTab>(() => {
+    const h = window.location.hash.slice(1);
+    return isDashboardTab(h) ? h : "overview"; // closed tabs are bounced to the role's home once the user loads
+  });
+  const setTab = useCallback((t: DashboardTab) => {
+    setTabState(t);
+    window.history.replaceState(null, "", `#${t}`);
+  }, []);
   const [showAllCustomerAccounts, setShowAllCustomerAccounts] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [exportingNps, setExportingNps] = useState(false);
   const [exportingFrontlineMetricDashboard, setExportingFrontlineMetricDashboard] = useState(false);
   const [theme, toggleTheme] = useTheme();
-  const { user, logout } = useAuth();
-  const { loading, error, data, granularity } = useDashboardData(period, !!user, refreshTick);
-  const { live, sync, loading: liveLoading, syncing, syncError, syncNow } = useLiveStatus();
+  const { user, logout, loading: authLoading } = useAuth();
+  const role = user?.role ?? null;
+  // InfoSec members never load the support dashboards; support members never load InfoSec data (the API refuses it too).
+  const supportData = !authLoading && role !== "infosec"; // waits for sign-in to resolve so InfoSec never fires them
+  const { loading, error, data, granularity } = useDashboardData(period, canSupport(role), refreshTick, supportData);
+  const { live, sync, loading: liveLoading, syncing, syncError, syncNow } = useLiveStatus(supportData);
   const { data: frontlineMetricDashboard, loading: frontlineMetricDashboardLoading } =
-    useFrontlineMetricDashboard(!!user, refreshTick);
-  const { data: refundRequests, loading: refundLoading } = useRefundRequests(period, !!user, refreshTick);
-  const { agents, loading: agentsLoading, refresh: refreshAgents } = useFrontlineAgents(!!user);
-  const { agents: onShiftAgents, loading: onShiftLoading, refresh: refreshOnShiftNow } = useOnShiftNow();
+    useFrontlineMetricDashboard(canSupport(role), refreshTick);
+  const { data: refundRequests, loading: refundLoading } = useRefundRequests(period, canSupport(role), refreshTick);
+  const { agents, loading: agentsLoading, refresh: refreshAgents } = useFrontlineAgents(canSupport(role));
+  const { agents: onShiftAgents, loading: onShiftLoading, refresh: refreshOnShiftNow } = useOnShiftNow(supportData);
 
   // The roster table and the public "on shift now" strip are two separate
   // fetches (one gated, one not) -- any edit in the table (add/remove/edit
@@ -87,8 +101,8 @@ export default function App() {
   // visitors) -- if a signed-in user is on it and then signs out, bounce
   // back to overview instead of leaving them on a now-inaccessible tab.
   useEffect(() => {
-    if (!user && (tab === "frontline_metrics" || tab === "frontline_agents" || tab === "refund_requests" || tab === "advisories")) setTab("overview");
-  }, [user, tab]);
+    if (!authLoading && !canOpen(tab, role, !!user)) setTab(homeTab(role));
+  }, [user, role, tab, authLoading, setTab]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -173,9 +187,9 @@ export default function App() {
         theme={theme}
         onToggleTheme={toggleTheme}
         user={user}
-        onLogout={logout}
-        onExport={handleExport}
-        exporting={exporting}
+        onOpenProfile={() => setTab("profile")}
+        profileActive={tab === "profile"}
+        showSupportControls={supportData}
       />
 
       {error && (
@@ -185,6 +199,7 @@ export default function App() {
         </div>
       )}
 
+      {supportData && (
       <section className="live-panel">
         <div className="live-panel-head">
           <span className="live-dot" />
@@ -196,8 +211,18 @@ export default function App() {
         <LiveStatusStrip live={live} loading={liveLoading} />
         <ActiveAgentsStrip agents={onShiftAgents} loading={onShiftLoading} />
       </section>
+      )}
 
-      <TabNav active={tab} onChange={setTab} isLoggedIn={!!user} />
+      <TabNav active={tab} onChange={setTab} isLoggedIn={!!user} role={role} />
+
+      {tab === "profile" && user && (
+        <>
+          <SectionHeading title="Profile & access" color="var(--accent-indigo)" />
+          <Suspense fallback={<div className="skeleton" style={{ height: 180, width: "100%" }} />}>
+            <ProfilePage user={user} onLogout={logout} onExport={handleExport} exporting={exporting} />
+          </Suspense>
+        </>
+      )}
 
       {tab === "overview" && (
         <>
@@ -448,6 +473,15 @@ export default function App() {
           <SectionHeading title="Security advisories" color="var(--accent-magenta)" />
           <Suspense fallback={<div className="skeleton" style={{ height: 180, width: "100%" }} />}>
             <AdvisoriesSection period={period} refreshKey={refreshTick} />
+          </Suspense>
+        </>
+      )}
+
+      {tab === "it_tools" && user && (
+        <>
+          <SectionHeading title="IT tools" color="var(--accent-indigo)" />
+          <Suspense fallback={<div className="skeleton" style={{ height: 180, width: "100%" }} />}>
+            <ItToolsSection refreshKey={refreshTick} />
           </Suspense>
         </>
       )}

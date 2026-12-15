@@ -15,7 +15,7 @@ export function useAuth(): State {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    authApi.me().then((u) => {
+    authApi.me().catch(() => null).then((u) => {
       setUser(u);
       setLoading(false);
     });

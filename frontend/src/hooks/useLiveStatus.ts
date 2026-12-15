@@ -15,7 +15,7 @@ interface State {
 
 /** Polls the always-current widgets (live status, sync freshness) on an interval,
  * independent of the period selector -- these aren't period-scoped. */
-export function useLiveStatus(): State {
+export function useLiveStatus(enabled = true): State {
   const [loading, setLoading] = useState(true);
   const [live, setLive] = useState<LiveToday | null>(null);
   const [sync, setSync] = useState<SyncStatus | null>(null);
@@ -33,10 +33,11 @@ export function useLiveStatus(): State {
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     fetchOnce();
     const id = setInterval(fetchOnce, POLL_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [fetchOnce]);
+  }, [fetchOnce, enabled]);
 
   const syncNow = useCallback(async () => {
     setSyncing(true);

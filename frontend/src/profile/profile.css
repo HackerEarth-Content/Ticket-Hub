@@ -1,0 +1,57 @@
+/* Profile & access. House tokens only; the three role columns reuse the tab accents so a role reads the same
+   everywhere (super admin = indigo, support = aqua, infosec = magenta). */
+.pf { display: grid; gap: 20px; }
+.pf .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.pf-me { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 20px; padding: 22px 24px; }
+.pf-me-text { flex: 1 1 320px; min-width: 0; }
+.pf-name { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
+.pf-email { color: var(--ink-2); font-size: 14px; margin-top: 2px; overflow-wrap: anywhere; }
+.pf-me-role { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+.pf-sees { font-size: 13px; color: var(--ink-2); }
+.pf-me-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.pf-note { margin: 0; font-size: 14px; color: var(--ink-2); max-width: 62ch; }
+
+.pf-role { display: inline-block; font-size: 12px; font-weight: 650; padding: 3px 10px; border-radius: 999px; color: #fff; background: var(--role); }
+.pf-role.super_admin, .pf-col.super_admin { --role: var(--accent-indigo); }
+.pf-role.support, .pf-col.support { --role: var(--accent-aqua); }
+.pf-role.infosec, .pf-col.infosec { --role: var(--accent-magenta); }
+
+.pf-cols { display: grid; gap: 16px; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+@media (max-width: 1100px) { .pf-cols { grid-template-columns: 1fr; } }
+.pf-col { display: flex; flex-direction: column; gap: 14px; border-top: 3px solid var(--role); padding: 18px 18px 16px; }
+.pf-col-head .card-title { font-size: 16px; font-weight: 650; margin: 0; display: flex; align-items: center; gap: 8px; }
+.pf-col-head .card-sub { margin: 4px 0 0; }
+.pf-count { font-size: 12px; font-weight: 600; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+.pf-empty { margin: 0; font-size: 13px; color: var(--ink-2); }
+
+.pf-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.pf-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.pf-row:first-child { border-top: 0; }
+.pf-row-text { min-width: 0; }
+.pf-row-name { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.pf-row-email { font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-row-actions { grid-column: 2; display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+.pf-row-actions select, .pf-add input { font: inherit; font-size: 13px; padding: 6px 8px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.pf-row-actions .it-btn { padding: 5px 10px; }
+.pf-confirm { grid-column: 1 / -1; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; }
+.pf-confirm p { margin: 0 0 8px; font-size: 13px; }
+.pf-confirm div { display: flex; gap: 8px; }
+.pf-row-err { grid-column: 1 / -1; }
+
+.pf-add { margin-top: auto; padding-top: 14px; border-top: 1px dashed var(--line); }
+.pf-add-label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.pf-add-label span { color: var(--status-critical); }
+.pf-add-row { display: flex; gap: 8px; }
+.pf-add input { flex: 1; min-width: 0; padding: 8px 10px; }
+.pf-add input.invalid { border-color: var(--status-critical); animation: pf-glow 1.2s ease-out 1; box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-critical) 22%, transparent); }
+.pf-err { margin-top: 6px; font-size: 12.5px; color: var(--status-critical); }
+@keyframes pf-glow { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--status-critical) 55%, transparent); } 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-critical) 22%, transparent); } }
+.pf-row-actions select:focus-visible, .pf-add input:focus-visible, .pf-me .it-btn:focus-visible, .pf-confirm .it-btn:focus-visible { outline: 2px solid var(--accent-indigo); outline-offset: 2px; }
+
+.pf-log { padding: 14px 18px; }
+.pf-log summary { cursor: pointer; }
+.pf-log ul { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; font-size: 13px; }
+.pf-log li { display: flex; justify-content: space-between; gap: 12px; }
+.pf-log time { color: var(--ink-3); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .pf-add input.invalid { animation: none; } }

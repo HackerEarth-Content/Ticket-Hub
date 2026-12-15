@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { DashboardData, Granularity, Period } from "../types";
 
@@ -26,17 +26,23 @@ function granularityFor(period: Period): Granularity {
  * and a private group (per-agent data, requires sign-in) -- the private
  * group is only attempted when signed in, and never fails the public one:
  * a signed-out visitor should still see the org-wide dashboard. */
-export function useDashboardData(period: Period, isLoggedIn: boolean, refreshKey = 0): State {
+export function useDashboardData(period: Period, isLoggedIn: boolean, refreshKey = 0, enabled = true): State {
   const [state, setState] = useState<Omit<State, "granularity">>({
     loading: true,
     error: null,
     data: null,
   });
   const granularity = granularityFor(period);
+  // Which query the on-screen data belongs to. A refetch of the same query (a sync landed) updates it silently;
+  // only a different query (period/sign-in change) shows skeletons.
+  const shown = useRef<string | null>(null);
 
   useEffect(() => {
+    if (!enabled) return; // InfoSec members never load the support dashboards
     let cancelled = false;
-    setState((s) => ({ ...s, loading: true, error: null }));
+    const queryKey = `${period}|${granularity}|${isLoggedIn}`;
+    const background = shown.current === queryKey;
+    if (!background) setState((s) => ({ ...s, loading: true, error: null }));
 
     const publicData = Promise.all([
       api.summary(period),
@@ -126,6 +132,7 @@ export function useDashboardData(period: Period, isLoggedIn: boolean, refreshKey
           ],
         ]) => {
           if (cancelled) return;
+          shown.current = queryKey;
           setState({
             loading: false,
             error: null,
@@ -165,14 +172,14 @@ export function useDashboardData(period: Period, isLoggedIn: boolean, refreshKey
         }
       )
       .catch((err: Error) => {
-        if (cancelled) return;
+        if (cancelled || background) return; // a failed background refresh keeps what's on screen
         setState({ loading: false, error: err.message, data: null });
       });
 
     return () => {
       cancelled = true;
     };
-  }, [period, granularity, refreshKey, isLoggedIn]);
+  }, [period, granularity, refreshKey, isLoggedIn, enabled]);
 
   return { ...state, granularity };
 }

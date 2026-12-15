@@ -1,4 +1,5 @@
 import type { Advisories, AdvisoryStatus } from "./advisories/types";
+import type { AdminInput, AuditEvent, ItTool, ItTools, ToolInput } from "./itTools/types";
 import type {
   AgentKpi,
   BacklineAePerformance,
@@ -6,6 +7,8 @@ import type {
   BacklineOverview,
   BacklineStageTiming,
   Csat,
+  AccessMember,
+  Role,
   CurrentUser,
   CustomerDetails,
   CustomerStatusBreakdown,
@@ -46,6 +49,18 @@ import type {
 } from "./types";
 
 const BASE = "/dashboard";
+
+/** Access calls surface the server's own explanation ("You can't change your own role") instead of a status line. */
+async function accessCall(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<AccessMember[]> {
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
+  });
+  if (res.ok) return res.json() as Promise<AccessMember[]>;
+  const detail = (await res.json().catch(() => null))?.detail;
+  const msg = typeof detail === "string" ? detail : Array.isArray(detail) ? "Check the email address and role." : `Request failed (${res.status}).`;
+  throw new ApiError(msg, res.status);
+}
 
 class ApiError extends Error {
   constructor(message: string, public status: number) {
@@ -131,6 +146,19 @@ export const api = {
   advisories: (period: Period) => get<Advisories>("/advisories", { period }),
   updateAdvisory: (id: string, status: AdvisoryStatus, note: string) =>
     sendJson<unknown>("PATCH", `/advisories/${encodeURIComponent(id)}`, { status, note: note || null }),
+  audit: (kind: "tool" | "advisory", scope?: string, limit = 50) => get<AuditEvent[]>("/audit", { kind, ...(scope ? { scope } : {}), limit: String(limit) }),
+  accessList: () => accessCall("GET", "/access"),
+  accessAdd: (email: string, role: Role) => accessCall("POST", "/access", { email, role }),
+  accessSetRole: (email: string, role: Role) => accessCall("PUT", `/access/${encodeURIComponent(email)}`, { role }),
+  accessRemove: (email: string) => accessCall("DELETE", `/access/${encodeURIComponent(email)}`),
+  accessAudit: (limit = 30) => get<AuditEvent[]>("/access-audit", { limit: String(limit) }),
+  itTools: () => get<ItTools>("/it-tools"),
+  createItTool: (t: ToolInput, admin: AdminInput) => sendJson<ItTool>("POST", "/it-tools", { ...t, admin }),
+  updateItTool: (id: number, t: ToolInput) => sendJson<ItTool>("PUT", `/it-tools/${id}`, t),
+  deleteItTool: (id: number) => del(`/it-tools/${id}`),
+  addItToolAdmin: (toolId: number, a: AdminInput) => sendJson<ItTool>("POST", `/it-tools/${toolId}/admins`, a),
+  updateItToolAdmin: (id: number, a: AdminInput) => sendJson<ItTool>("PUT", `/it-tools/admins/${id}`, a),
+  deleteItToolAdmin: (id: number) => del(`/it-tools/admins/${id}`),
   refundRequests: (period: Period) => get<RefundRequests>("/refund-requests", { period }),
   frontlineMetricDashboard: () => get<FrontlineMetricDashboard>("/frontline/metric-dashboard"),
   dashboardLinks: () => get<DashboardLink[]>("/frontline/metric-dashboard/links"),
@@ -255,7 +283,7 @@ export { ApiError };
 /** Separate from `api` -- these hit /api/auth and /api/users, not /dashboard. */
 export const authApi = {
   me: async (): Promise<CurrentUser | null> => {
-    const res = await fetch("/api/users/me");
+    const res = await fetch(`${BASE}/access/me`);
     return res.ok ? ((await res.json()) as CurrentUser) : null;
   },
   logout: () => fetch("/api/auth/logout", { method: "POST" }),

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { Period, RefundRequests } from "../types";
 
@@ -9,17 +9,24 @@ export function useRefundRequests(period: Period, enabled: boolean, refreshKey =
     data: null,
   });
 
+  const shown = useRef<string | null>(null);
+
   useEffect(() => {
     if (!enabled) {
       setState({ loading: false, data: null });
       return;
     }
     let cancelled = false;
-    setState((s) => ({ ...s, loading: true }));
+    const background = shown.current === period;
+    if (!background) setState((s) => ({ ...s, loading: true }));
     api
       .refundRequests(period)
-      .then((data) => !cancelled && setState({ loading: false, data }))
-      .catch(() => !cancelled && setState({ loading: false, data: null }));
+      .then((data) => {
+        if (cancelled) return;
+        shown.current = period;
+        setState({ loading: false, data });
+      })
+      .catch(() => !cancelled && setState((s) => ({ loading: false, data: background ? s.data : null })));
     return () => {
       cancelled = true;
     };

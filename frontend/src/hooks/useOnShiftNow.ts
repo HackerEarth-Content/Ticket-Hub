@@ -17,7 +17,7 @@ interface State {
  * roster or anyone's schedule. Polled more tightly (30s) than the full
  * roster since the payload is tiny and it's the only way this strip learns
  * a shift boundary passed. */
-export function useOnShiftNow(): State {
+export function useOnShiftNow(enabled = true): State {
   const [loading, setLoading] = useState(true);
   const [agents, setAgents] = useState<OnShiftAgent[]>([]);
 
@@ -30,10 +30,11 @@ export function useOnShiftNow(): State {
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     fetchOnce();
     const id = setInterval(fetchOnce, POLL_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [fetchOnce]);
+  }, [fetchOnce, enabled]);
 
   return { loading, agents, refresh: fetchOnce };
 }
