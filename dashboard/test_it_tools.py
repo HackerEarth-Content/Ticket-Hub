@@ -117,3 +117,27 @@ def test_aliases_replace_the_bare_name_and_unrelated_zoom_does_not_match():
     assert match_tools(
         "Zoom Workplace for Windows before 6.0 allows privilege escalation", assets
     ) == ["Zoom"]
+
+
+def test_audit_scope_cannot_escape_its_kind():
+    from sqlalchemy.dialects import postgresql
+
+    from dashboard import audit
+
+    class _S:
+        sql = ""
+
+        async def execute(self, q):
+            _S.sql = str(
+                q.compile(
+                    dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+                )
+            )
+            return type("R", (), {"scalars": lambda self: []})()
+
+    import asyncio
+
+    asyncio.run(audit.list_events(_S(), "tool", "access:someone@x.com", 10))
+    assert (
+        "'tool:'" in _S.sql and "access:someone@x.com" in _S.sql
+    )  # both filters apply, so this returns nothing

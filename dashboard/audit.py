@@ -57,11 +57,10 @@ async def list_events(
     session: AsyncSession, kind: str, scope: str | None, limit: int
 ) -> list[dict[str, Any]]:
     q = select(AuditLog).order_by(AuditLog.at.desc(), AuditLog.id.desc()).limit(limit)
-    q = (
-        q.where(AuditLog.scope == scope)
-        if scope
-        else q.where(AuditLog.scope.startswith(f"{kind}:"))
-    )
+    # `kind` is the access boundary (the route's guard is chosen by it), so it always applies; scope only narrows.
+    q = q.where(AuditLog.scope.startswith(f"{kind}:"))
+    if scope:
+        q = q.where(AuditLog.scope == scope)
     return [
         {
             "id": e.id,
