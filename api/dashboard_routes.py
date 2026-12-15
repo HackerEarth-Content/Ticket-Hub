@@ -3,15 +3,17 @@ backline.py, and frontline.py."""
 
 from __future__ import annotations
 
+from datetime import date
+
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.users import current_active_user, current_active_user_optional
-from pydantic import BaseModel, Field
-
 from dashboard import (
     advisories,
+    audit,
     backline,
     customers,
     events,
@@ -19,6 +21,7 @@ from dashboard import (
     frontline,
     frontline_agents,
     frontline_metric_dashboard,
+    it_tools,
     refund_requests,
     slack_issues,
     utils,
@@ -69,6 +72,141 @@ async def advisory_update(
     )
     if row is None:
         raise HTTPException(status_code=404, detail="Advisory not found")
+    return row
+
+
+class ToolIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=200)
+    department: str = Field(min_length=1, max_length=200)
+    owner: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=500)
+    licensing: str | None = Field(default=None, max_length=50)
+    default_access: str | None = Field(default=None, max_length=100)
+    access_type: str | None = Field(default=None, max_length=50)
+    approver: str | None = Field(default=None, max_length=200)
+    vendor: str | None = Field(default=None, max_length=200)
+    plan: str | None = Field(default=None, max_length=200)
+    license_term: str | None = Field(default=None, max_length=50)
+    users_list_url: str | None = Field(
+        default=None, max_length=500, pattern=r"^https?://\S+$"
+    )
+    remarks: str | None = Field(default=None, max_length=500)
+    license_expiry: date | None = None
+    licenses_total: int | None = Field(default=None, ge=0)
+    licenses_used: int | None = Field(default=None, ge=0)
+    aliases: list[str] = Field(default_factory=list, max_length=20)
+    watch_advisories: bool = True
+
+
+class AdminIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=200)
+    email: str = Field(min_length=3, max_length=200, pattern=r"^\S.*@.*\S$")
+    role: str | None = Field(default=None, max_length=100)
+
+
+class ToolCreate(ToolIn):
+    """A new tool must come with its first administrator, so no tool is ever created unmanaged."""
+
+    admin: AdminIn
+
+
+@router.get("/audit")
+async def audit_events(
+    kind: str = Query(pattern="^(tool|advisory)$"),
+    scope: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=50, ge=1, le=200),
+    session: AsyncSession = Depends(get_session),
+    user=Depends(current_active_user),
+):
+    """Change history for the IT tools tab (kind=tool) or advisory triage (kind=advisory); scope narrows it to one tool/advisory."""
+    return await audit.list_events(session, kind, scope, limit)
+
+
+@router.get("/it-tools")
+async def it_tools_list(
+    session: AsyncSession = Depends(get_session), user=Depends(current_active_user)
+):
+    return await it_tools.list_tools(session)
+
+
+@router.post("/it-tools")
+async def it_tools_create(
+    body: ToolCreate,
+    session: AsyncSession = Depends(get_session),
+    user=Depends(current_active_user),
+):
+    fields = body.model_dump(exclude={"admin"})
+    return await it_tools.save_tool(
+        session, None, fields, user.email, admins=[body.admin.model_dump()]
+    )
+
+
+@router.put("/it-tools/{tool_id}")
+async def it_tools_update(
+    tool_id: int,
+    body: ToolIn,
+    session: AsyncSession = Depends(get_session),
+    user=Depends(current_active_user),
+):
+    row = await it_tools.save_tool(session, tool_id, body.model_dump(), user.email)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Tool not found")
+    return row
+
+
+@router.delete("/it-tools/{tool_id}")
+async def it_tools_delete(
+    tool_id: int,
+    session: AsyncSession = Depends(get_session),
+    user=Depends(current_active_user),
+):
+    await it_tools.delete_tool(session, tool_id, user.email)
+    return {"ok": True}
+
+
+@router.post("/it-tools/{tool_id}/admins")
+async def it_tool_admin_add(
+    tool_id: int,
+    body: AdminIn,
+    session: AsyncSession = Depends(get_session),
+    user=Depends(current_active_user),
+):
+    row = await it_tools.save_admin(
+        session, tool_id, None, body.model_dump(), user.email
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Tool not found")
+    return row
+
+
+@router.put("/it-tools/admins/{admin_id}")
+async def it_tool_admin_update(
+    admin_id: int,
+    body: AdminIn,
+    session: AsyncSession = Depends(get_session),
+    user=Depends(current_active_user),
+):
+    row = await it_tools.save_admin(
+        session, None, admin_id, body.model_dump(), user.email
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Administrator not found")
+    return row
+
+
+@router.delete("/it-tools/admins/{admin_id}")
+async def it_tool_admin_delete(
+    admin_id: int,
+    session: AsyncSession = Depends(get_session),
+    user=Depends(current_active_user),
+):
+    row = await it_tools.delete_admin(session, admin_id, user.email)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Administrator not found")
     return row
 
 

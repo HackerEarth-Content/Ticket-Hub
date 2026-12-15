@@ -46,6 +46,10 @@ def format_advisory(a, escalated: bool = False) -> str:
     title = f"<{_esc_url(a.url)}|{title}>" if a.url else title
     icon = ":rotating_light:" if a.priority == "P0" else ":information_source:"
     lines = [f"{icon} {' · '.join(badges)}", title]
+    if a.affected_tools:
+        lines.append(
+            f":dart: Affects our tools: {', '.join(_esc(t) for t in a.affected_tools)}"
+        )
     if a.reason:
         lines.append(f"_{_esc(a.reason)}_")
     srcs = ", ".join(_esc(s["name"]) for s in a.sources)

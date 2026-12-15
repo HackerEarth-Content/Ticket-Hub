@@ -4,7 +4,7 @@ P0/P1 ones. Nothing about a poll itself is stored except the per-feed health row
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import structlog
@@ -22,6 +22,7 @@ from advisory_pipeline.sources import SOURCES, Source
 from core.config import settings
 from core.database import db_manager
 from core.orm import Advisory, AdvisorySource
+from dashboard.it_tools import load_matchers, match_tools
 
 logger = structlog.get_logger(__name__)
 
@@ -30,6 +31,15 @@ _FIRST_RUN_LOOKBACK = timedelta(
 )  # don't flood Slack with a feed's whole history on first poll
 _OVERLAP = timedelta(hours=1)
 _SILENT_AFTER = timedelta(days=14)
+_SLACK_MAX_AGE = timedelta(days=7)  # older items surfacing late are dashboard-only
+_SLACK_PER_RUN = 10  # hard stop on a flood (first run, new alias, bad feed): the rest stay on the dashboard
+slack_budget = {"left": _SLACK_PER_RUN}
+
+
+def reset_slack_budget() -> None:
+    slack_budget["left"] = _SLACK_PER_RUN
+
+
 _MAX_NEW_PER_SOURCE = 40
 _UA = {"User-Agent": "TicketHub-AdvisoryPoller/1.0"}
 _last_polled: dict[
@@ -43,7 +53,7 @@ async def _fetch(http: httpx.AsyncClient, src: Source, since: datetime) -> list[
         headers["Authorization"] = f"Bearer {settings.GITHUB_TOKEN}"
     if src.kind == "nvd":
         fmt = "%Y-%m-%dT%H:%M:%S.000"
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         params = {"pubStartDate": since.strftime(fmt), "pubEndDate": now.strftime(fmt)}
         if settings.NVD_API_KEY:
             headers["apiKey"] = settings.NVD_API_KEY
@@ -114,12 +124,13 @@ async def _score(
 
 
 async def _store(
-    session, it: Item, d: Decision, epss: tuple | None, src: Source
+    session, it: Item, d: Decision, epss: tuple | None, src: Source, assets=()
 ) -> None:
     aid = primary_id(it)
     link = {"source": src.id, "name": src.name, "url": it.url}
     row = await session.get(Advisory, aid)
     escalated = False
+    hit = match_tools(f"{it.title} {it.summary}", list(assets))
     if row is None:
         row = Advisory(
             id=aid,
@@ -134,6 +145,7 @@ async def _store(
             epss_percentile=epss[1] if epss else None,
             cve_ids=it.cve_ids,
             sources=[link],
+            affected_tools=hit,
             published_at=it.published,
             status="open",
         )
@@ -142,6 +154,7 @@ async def _store(
         if all(s["source"] != src.id for s in row.sources):
             row.sources = [*row.sources, link]
         row.kev = row.kev or it.kev
+        row.affected_tools = sorted({*row.affected_tools, *hit})
         row.cvss = row.cvss if row.cvss is not None else it.cvss
         if epss and row.epss is None:
             row.epss, row.epss_percentile = epss
@@ -156,13 +169,19 @@ async def _store(
             escalated = True
         elif row.slack_posted_at is not None:
             return
-    # P1 is dashboard-only (registry: P1 posts only on an asset match, which we don't have); P0 posts.
+    # P1 is dashboard-only unless it names one of our tools (registry: P1 posts only on an asset match); P0 always posts.
+    fresh = (
+        it.published is None or (datetime.now(UTC) - it.published < _SLACK_MAX_AGE)
+    )  # an old item surfacing late (a new tool or alias, a first run) is dashboard-only, never a Slack backlog
     if (
-        row.priority == "P0"
+        fresh
+        and (row.priority == "P0" or row.affected_tools)
         and row.slack_posted_at is None
+        and slack_budget["left"] > 0
         and await slack.post(slack.format_advisory(row, escalated))
     ):
-        row.slack_posted_at = datetime.now(timezone.utc)
+        slack_budget["left"] -= 1
+        row.slack_posted_at = datetime.now(UTC)
 
 
 async def _health_alert(session, row: AdvisorySource, now: datetime) -> None:
@@ -179,12 +198,14 @@ async def _health_alert(session, row: AdvisorySource, now: datetime) -> None:
 
 
 async def run_once() -> dict[str, int]:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
+    reset_slack_budget()
     stats = {"polled": 0, "items": 0, "flagged": 0, "errors": 0}
     async with (
         httpx.AsyncClient(timeout=30, follow_redirects=True) as http,
         db_manager.session_factory()() as session,
     ):
+        assets = await load_matchers(session)
         for src in SOURCES:
             if (last := _last_polled.get(src.id)) and now - last < timedelta(
                 minutes=src.every_min
@@ -210,7 +231,7 @@ async def run_once() -> dict[str, int]:
                     new = new[:_MAX_NEW_PER_SOURCE]
                 flagged, ai_failed = await _score(http, src, new)
                 for it, d, e in flagged:
-                    await _store(session, it, d, e, src)
+                    await _store(session, it, d, e, src, assets)
                 if ai_failed:
                     # Keep last_ok_at where it was: the window re-covers these items next poll (stored items are
                     # idempotent and never re-post), instead of silently losing the ones the AI couldn't judge.

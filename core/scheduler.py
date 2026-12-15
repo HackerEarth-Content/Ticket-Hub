@@ -13,17 +13,18 @@ advisory lock) if that ever changes.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import structlog
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 
-from dashboard import cache as dashboard_cache
-from dashboard import frontline_metric_dashboard
-from hubspot_pipeline import pipeline
 from advisory_pipeline import job as advisory_job
+from advisory_pipeline import tool_watch
 from core.config import settings
+from dashboard import cache as dashboard_cache
+from dashboard import frontline_metric_dashboard, it_tools
+from hubspot_pipeline import pipeline
 from refund_pipeline import job as refund_job
 from wootric_pipeline import pipeline as wootric_pipeline
 
@@ -46,6 +47,22 @@ _ADVISORY_INTERVAL_MINUTES = (
     15  # each feed has its own cadence (advisory_pipeline.sources); this is the tick
 )
 _ADVISORY_JOB_ID = "advisory_poll"
+_TOOL_ALERT_JOB_ID = "it_tool_alerts"
+_TOOL_WATCH_JOB_ID = "tool_watch"
+
+
+async def _tool_alerts_once() -> None:
+    try:
+        logger.info("it_tool_alerts_complete", **await it_tools.run_alerts())
+    except Exception:
+        logger.exception("it_tool_alerts_failed")
+
+
+async def _tool_watch_once() -> None:
+    try:
+        logger.info("tool_watch_complete", **await tool_watch.run_once())
+    except Exception:
+        logger.exception("tool_watch_failed")
 
 
 async def _advisory_once() -> None:
@@ -109,7 +126,7 @@ def start_scheduler() -> AsyncIOScheduler:
         IntervalTrigger(minutes=_INTERVAL_MINUTES),
         id=_JOB_ID,
         next_run_time=datetime.now(
-            timezone.utc
+            UTC
         ),  # run immediately on startup, not after the first interval
         max_instances=1,  # don't overlap if a sync ever runs long
         coalesce=True,  # if we fall behind, run once on catch-up, not once per missed interval
@@ -128,7 +145,23 @@ def start_scheduler() -> AsyncIOScheduler:
         max_instances=1,
         coalesce=True,
     )
+    scheduler.add_job(
+        _tool_alerts_once,
+        IntervalTrigger(hours=6),  # alerts dedupe by step, so repeats are silent
+        id=_TOOL_ALERT_JOB_ID,
+        max_instances=1,
+        coalesce=True,
+    )
     if settings.ADVISORY_POLLING_ENABLED:
+        scheduler.add_job(
+            _tool_watch_once,
+            IntervalTrigger(
+                hours=3
+            ),  # exact-phrase NVD search per tool; rate-limited, so not every tick
+            id=_TOOL_WATCH_JOB_ID,
+            max_instances=1,
+            coalesce=True,
+        )
         scheduler.add_job(
             _advisory_once,
             IntervalTrigger(minutes=_ADVISORY_INTERVAL_MINUTES),

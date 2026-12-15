@@ -3,7 +3,7 @@ anything still open (so an unresolved P0 never scrolls out of view), and per-fee
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import or_, select
@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from advisory_pipeline.sources import BY_ID
 from core.orm import Advisory, AdvisorySource
+from dashboard import audit
 from dashboard.utils import resolve_period
 
 _MAX_ROWS = 500
@@ -40,6 +41,7 @@ def _row(a: Advisory, now: datetime) -> dict[str, Any]:
         "epss": a.epss,
         "epss_percentile": a.epss_percentile,
         "cve_ids": a.cve_ids,
+        "affected_tools": a.affected_tools,
         "sources": a.sources,
         "published_at": _iso(a.published_at),
         "first_flagged_at": _iso(a.first_flagged_at),
@@ -55,7 +57,7 @@ def _row(a: Advisory, now: datetime) -> dict[str, Any]:
 
 async def get_advisories(session: AsyncSession, period: str) -> dict[str, Any]:
     start, end = resolve_period(period)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     rows = (
         (
             await session.execute(
@@ -125,7 +127,26 @@ async def update_advisory(
     a = await session.get(Advisory, advisory_id)
     if a is None:
         return None
-    a.status, a.note = status, (note or "").strip()[:1000] or None
-    a.actioned_by, a.actioned_at = by, datetime.now(timezone.utc)
+    new_note = (note or "").strip()[:1000] or None
+    changes = audit.diff(
+        {"status": a.status, "note": a.note}, {"status": status, "note": new_note}
+    )
+    a.status, a.note = status, new_note
+    a.actioned_by, a.actioned_at = by, datetime.now(UTC)
+    if changes:
+        audit.record(
+            session,
+            actor=by,
+            scope=f"advisory:{a.id}",
+            entity="advisory",
+            name=a.title[:200],
+            action={
+                "acknowledged": "acknowledge",
+                "resolved": "resolve",
+                "open": "reopen",
+            }[status],
+            changes=changes,
+            note=new_note,
+        )
     await session.commit()
-    return _row(a, datetime.now(timezone.utc))
+    return _row(a, datetime.now(UTC))

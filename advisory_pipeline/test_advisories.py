@@ -1,6 +1,6 @@
 import asyncio
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from advisory_pipeline import llm
 from advisory_pipeline.engine import (
@@ -52,7 +52,7 @@ def test_parse_rss_and_atom():
     rss = "<rss><channel><item><title>CVE-2026-1234 bad</title><link>http://a</link><guid>1</guid><pubDate>Mon, 16 Nov 2026 10:00:00 -0500</pubDate><description>&lt;b&gt;hi&lt;/b&gt;</description></item></channel></rss>"
     (r,) = parse_feed("s", rss)
     assert r.cve_ids == ["CVE-2026-1234"] and r.url == "http://a" and r.summary == "hi"
-    assert r.published == datetime(2026, 11, 16, 15, 0, tzinfo=timezone.utc)
+    assert r.published == datetime(2026, 11, 16, 15, 0, tzinfo=UTC)
     atom = '<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>T</title><id>i</id><link rel="alternate" href="http://b"/><updated>2026-11-16T10:00:00Z</updated></entry></feed>'
     (a,) = parse_feed("s", atom)
     assert a.url == "http://b" and a.guid == "i" and a.published.year == 2026
@@ -176,6 +176,7 @@ def test_slack_message_neutralises_feed_text_and_tags_only_p0():
         url=None,
         reason="<@UATTACKER>",
         sources=[{"name": "F"}],
+        affected_tools=[],
     )
     p0 = slack.format_advisory(N(priority="P0", title="<!channel> hi", **base))
     assert "<!channel>" not in p0 and "<@UATTACKER>" not in p0 and "cc <@UOWNER>" in p0
@@ -200,7 +201,55 @@ def test_urls_cannot_break_out_of_a_slack_link():
             epss=None,
             reason=None,
             sources=[{"name": "F"}],
+            affected_tools=[],
         )
     )
     assert "<!channel>" not in msg and "|click" not in msg
     assert safe_url("https://a.example/p?q=1&r=2") == "https://a.example/p?q=1&r=2"
+
+
+def test_slack_message_names_affected_tools():
+    from types import SimpleNamespace as N
+
+    from advisory_pipeline import slack
+
+    msg = slack.format_advisory(
+        N(
+            priority="P1",
+            title="t",
+            url=None,
+            kev=False,
+            cvss=None,
+            epss=None,
+            reason=None,
+            sources=[{"name": "F"}],
+            affected_tools=["Zoom", "<!here>"],
+        )
+    )
+    assert "Affects our tools: Zoom, &lt;!here&gt;" in msg
+
+
+def test_kev_text_carries_vendor_and_product_for_tool_matching():
+    from advisory_pipeline.parsers import parse_kev
+    from dashboard.it_tools import match_tools
+
+    payload = '{"vulnerabilities":[{"cveID":"CVE-2026-1","vendorProject":"Sophos","product":"Firewall","vulnerabilityName":"Authentication Bypass","dateAdded":"2026-12-01","shortDescription":"Allows remote code execution."}]}'
+    it = parse_kev(payload)[0]
+    assert match_tools(
+        f"{it.title} {it.summary}", [("Sophos Firewall", ["sophos firewall"])]
+    ) == ["Sophos Firewall"]
+
+
+def test_tool_watch_scores_only_and_builds_one_search_per_name():
+    from advisory_pipeline.parsers import Item
+    from advisory_pipeline.tool_watch import decide, search_terms
+
+    assert search_terms([("A", ["x", "y"]), ("B", ["y"])]) == ["x", "y"]
+    base = dict(source_id="nvd", guid="g", title="t", url=None, published=None)
+    assert decide(Item(**base, cvss=9.8)).priority == "P0"
+    assert (
+        decide(Item(**base, cvss=7.5)) is None
+    )  # High alone is not enough (Patch Tuesday noise)
+    assert decide(Item(**base, cvss=7.5), (0.4, 0.97)).priority == "P1"
+    assert decide(Item(**base, cvss=5.0)) is None
+    assert decide(Item(**base)) is None  # unscored: wait for NVD analysis

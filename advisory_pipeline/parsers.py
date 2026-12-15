@@ -6,11 +6,11 @@ import json
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from html import unescape
 
-_CVE_RE = re.compile(r"CVE-\d{4}-\d{4,}", re.I)
+_CVE_RE = re.compile(r"CVE-\d{4}-\d{4,}", re.IGNORECASE)
 _TAG_RE = re.compile(r"<[^>]+>")
 _ATOM = "{http://www.w3.org/2005/Atom}"
 
@@ -61,7 +61,7 @@ def parse_date(value: str | None) -> datetime | None:
             d = parsedate_to_datetime(value)
         except (TypeError, ValueError):
             return None
-    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    return d if d.tzinfo else d.replace(tzinfo=UTC)
 
 
 def _text(el: ET.Element, *names: str) -> str:
@@ -124,7 +124,10 @@ def parse_kev(payload: str) -> list[Item]:
                 f"{cve}: {v.get('vulnerabilityName', '')}".strip(": "),
                 f"https://nvd.nist.gov/vuln/detail/{cve}",
                 parse_date(v.get("dateAdded")),
-                clean(v.get("shortDescription")),
+                clean(
+                    f"{v.get('vendorProject', '')} {v.get('product', '')}. "
+                    f"{v.get('shortDescription', '')}"
+                ),
                 [cve],
                 kev=True,
             )

@@ -4,30 +4,29 @@ this module only declares the mapped classes, it never creates or alters tables.
 
 from __future__ import annotations
 
-from datetime import datetime, time
+from datetime import date, datetime, time
 from typing import Any
 from uuid import uuid4
 
-
-from sqlalchemy import String
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
-
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-from fastapi_users.db import SQLAlchemyBaseUserTable, SQLAlchemyBaseOAuthAccountTable
-
+from fastapi_users.db import SQLAlchemyBaseOAuthAccountTable, SQLAlchemyBaseUserTable
 from sqlalchemy import (
     TIMESTAMP,
+    Date,
     ForeignKey,
     Index,
-    Time,
+    String,
     Text,
+    Time,
     text,
 )
-
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    declared_attr,
+    mapped_column,
     relationship,
     synonym,
-    declared_attr,
 )
 
 
@@ -339,6 +338,10 @@ class Advisory(Base):
     sources: Mapped[list[Any]] = mapped_column(
         JSONB, server_default=text("'[]'::jsonb")
     )
+    # Names of our own IT tools (it_tools) this advisory mentions -- set at flag time.
+    affected_tools: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), server_default=text("'{}'")
+    )
     published_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
     first_flagged_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=text("now()")
@@ -373,3 +376,85 @@ class AdvisorySource(Base):
     last_item_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
     last_error: Mapped[str | None]
     health_alerted_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
+
+
+class ItTool(Base):
+    """One row per tool/service in the IT Access Control Matrix (the same tool can appear once per department).
+    Edited live from the IT tools tab; `alerted` remembers which license/capacity alerts were already sent."""
+
+    __tablename__ = "it_tools"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    department: Mapped[str | None]
+    owner: Mapped[str | None]
+    description: Mapped[str | None]
+    licensing: Mapped[str | None]  # Licensed | (blank)
+    default_access: Mapped[str | None]
+    access_type: Mapped[str | None]  # SSO | ...
+    approver: Mapped[str | None]  # approver for additional access
+    vendor: Mapped[str | None]
+    plan: Mapped[str | None]  # e.g. "Slack Business plus"
+    license_term: Mapped[str | None]  # yearly | 3 yrs | lifetime
+    users_list_url: Mapped[str | None]  # link to the tool's member list (sheet/drive)
+    # Whether security advisories are matched against this tool and searched for it by name.
+    watch_advisories: Mapped[bool] = mapped_column(server_default=text("true"))
+    remarks: Mapped[str | None]
+    license_expiry: Mapped[date | None] = mapped_column(Date)
+    licenses_total: Mapped[int | None]
+    licenses_used: Mapped[int | None]
+    # Extra product names to recognise in advisories (e.g. "microsoft office" for "Office 365").
+    aliases: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    alerted: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, server_default=text("'{}'::jsonb")
+    )
+    updated_by: Mapped[str | None]
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=text("now()")
+    )
+
+    admins: Mapped[list[ToolAdmin]] = relationship(
+        back_populates="tool", cascade="all, delete-orphan", order_by="ToolAdmin.id"
+    )
+
+
+class ToolAdmin(Base):
+    """A person holding an administrative role on a tool (Owner, Super Admin, Workspace owner...)."""
+
+    __tablename__ = "tool_admins"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tool_id: Mapped[int] = mapped_column(
+        ForeignKey("it_tools.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str]
+    email: Mapped[str | None]
+    role: Mapped[str | None]
+
+    tool: Mapped[ItTool] = relationship(back_populates="admins")
+
+
+class AuditLog(Base):
+    """Who changed what, when. Written in the same transaction as the change it describes, so a change can never
+    exist without its log line. `scope` groups related events ("tool:12" covers the tool and its administrators,
+    "advisory:CVE-..." an advisory's triage)."""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=text("now()")
+    )
+    actor: Mapped[str]  # user email, or "system"
+    scope: Mapped[str]
+    entity: Mapped[str]  # tool | tool_admin | advisory
+    entity_name: Mapped[str]
+    action: Mapped[
+        str
+    ]  # create | update | delete | acknowledge | resolve | reopen | alert_sent
+    changes: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, server_default=text("'{}'::jsonb")
+    )  # {field: [old, new]}
+    note: Mapped[str | None]
+
+    __table_args__ = (Index("ix_audit_log_scope_at", "scope", "at"),)
