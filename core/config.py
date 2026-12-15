@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     ADVISORY_LLM_DAILY_CALLS: int = 200
     ADVISORY_SLACK_ENABLED: bool = False
     ADVISORY_SLACK_WEBHOOK_URL: str = ""
+    # Alternative to the webhook: a bot token (xoxb-...) plus the channel ID it posts to. The bot must be in the channel.
+    ADVISORY_SLACK_BOT_TOKEN: str = ""
+    ADVISORY_SLACK_CHANNEL_ID: str = ""
     # Raw Slack mention text prepended to P0 posts, e.g. "<@U123> <@U456>".
     ADVISORY_SLACK_MENTIONS: str = ""
     # Extra mention for KEV entries (registry: ITOps is paged directly), e.g. "<@U789>".

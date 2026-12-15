@@ -253,3 +253,78 @@ def test_tool_watch_scores_only_and_builds_one_search_per_name():
     assert decide(Item(**base, cvss=7.5), (0.4, 0.97)).priority == "P1"
     assert decide(Item(**base, cvss=5.0)) is None
     assert decide(Item(**base)) is None  # unscored: wait for NVD analysis
+
+
+def test_slack_post_uses_bot_token_and_reports_slack_errors(monkeypatch):
+    import asyncio
+
+    import httpx
+
+    from advisory_pipeline import slack
+    from core.config import settings
+
+    for k, v in dict(
+        ADVISORY_SLACK_ENABLED=True,
+        ADVISORY_SLACK_BOT_TOKEN="xoxb-t",
+        ADVISORY_SLACK_CHANNEL_ID="C1",
+        ADVISORY_SLACK_WEBHOOK_URL="",
+    ).items():
+        monkeypatch.setattr(settings, k, v)
+    seen = {}
+
+    def handler(request):
+        seen["auth"], seen["body"] = request.headers["authorization"], request.read()
+        return httpx.Response(200, json=seen.get("reply"))
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        slack.httpx,
+        "AsyncClient",
+        lambda **kw: real(transport=httpx.MockTransport(handler), **kw),
+    )
+    monkeypatch.setattr(slack, "_ATTEMPTS", 1)
+    assert slack.enabled()
+    seen["reply"] = {"ok": True}
+    assert asyncio.run(slack.post("hi")) is True
+    assert seen["auth"] == "Bearer xoxb-t" and b'"C1"' in seen["body"]
+    seen["reply"] = {"ok": False, "error": "not_in_channel"}
+    assert (
+        asyncio.run(slack.post("hi")) is False
+    )  # HTTP 200 but Slack refused: not reported as sent
+
+
+def test_slack_failure_logs_never_contain_the_webhook_url(monkeypatch):
+    import asyncio
+
+    import httpx
+
+    from advisory_pipeline import slack
+    from core.config import settings
+
+    secret = "https://hooks.slack.com/services/T000/B000/SECRETSECRET"
+    for k, v in dict(
+        ADVISORY_SLACK_ENABLED=True,
+        ADVISORY_SLACK_WEBHOOK_URL=secret,
+        ADVISORY_SLACK_BOT_TOKEN="",
+        ADVISORY_SLACK_CHANNEL_ID="",
+    ).items():
+        monkeypatch.setattr(settings, k, v)
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        slack.httpx,
+        "AsyncClient",
+        lambda **kw: real(
+            transport=httpx.MockTransport(lambda r: httpx.Response(404)), **kw
+        ),
+    )
+    monkeypatch.setattr(slack, "_ATTEMPTS", 1)
+    logged = []
+    monkeypatch.setattr(
+        slack.logger, "warning", lambda *a, **kw: logged.append((a, kw))
+    )
+    assert asyncio.run(slack.post("hi")) is False
+    assert (
+        logged
+        and "SECRETSECRET" not in repr(logged)
+        and logged[0][1]["why"] == "http_404"
+    )
