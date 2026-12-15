@@ -10,14 +10,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from api.auth_routes import router as auth_router
+from api.dashboard_routes import router as dashboard_router
 from core.config import settings
 from core.database import db_manager
-from core.users import fastapi_users, OAuthNotAllowedError
 from core.scheduler import start_scheduler
-
-from api.dashboard_routes import router as dashboard_router
-from api.auth_routes import router as auth_router
-
+from core.users import OAuthNotAllowedError, fastapi_users
 from models.users import UserRead, UserUpdate
 
 
@@ -49,7 +47,7 @@ app.add_middleware(
 )
 
 
-# A user who isn't on ALLOWED_EMAILS reaches this mid-OAuth-flow -- send them
+# A user with no access role reaches this mid-OAuth-flow -- send them
 # back to the frontend (not a bare JSON error) with a flag it can pop up.
 @app.exception_handler(OAuthNotAllowedError)
 async def oauth_not_allowed_handler(request: Request, exc: OAuthNotAllowedError):

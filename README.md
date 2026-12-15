@@ -48,7 +48,7 @@ All config is read from environment variables (`.env` in the repo root, see
 | `FRONTEND_URL` | yes | Origin the backend allows via CORS and redirects to after login |
 | `API_BASE_URL` | yes | Public base URL of the backend; also determines the OAuth redirect URI (see below) |
 | `ENVIRONMENT` | yes | e.g. `development` / `production` |
-| `ALLOWED_EMAILS` | no | Comma-separated allowlist of Google account emails permitted to sign in. Empty = anyone with a Google account can sign in |
+| `ALLOWED_EMAILS` | no | Legacy. Sign-in is now controlled by the roles on the profile page (`access_members` table); this list is only read once, by the migration that created it |
 | `OPENAI_API_KEY` | no | Only needed if AI features are used |
 | `WOOTRIC_CLIENT_ID` / `WOOTRIC_CLIENT_SECRET` | no | Wootric NPS sync; left blank, the NPS sync no-ops instead of failing startup |
 | `TICKET_PAGE_SIZE` | no | Default `200` — HubSpot search API page size |

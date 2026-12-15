@@ -9,9 +9,11 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.access import ROLES, role_of
 from core.database import get_session
 from core.users import current_active_user, current_active_user_optional
 from dashboard import (
+    access,
     advisories,
     audit,
     backline,
@@ -41,7 +43,7 @@ PeriodParam = Query(
 async def refund_requests_list(
     period: str = PeriodParam,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     return await refund_requests.get_refund_requests(session, period)
 
@@ -50,7 +52,7 @@ async def refund_requests_list(
 async def advisories_list(
     period: str = PeriodParam,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_infosec),
 ):
     return await advisories.get_advisories(session, period)
 
@@ -65,7 +67,7 @@ async def advisory_update(
     advisory_id: str,
     body: AdvisoryUpdate,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_infosec),
 ):
     row = await advisories.update_advisory(
         session, advisory_id, body.status, body.note, user.email
@@ -120,7 +122,7 @@ async def audit_events(
     scope: str | None = Query(default=None, max_length=200),
     limit: int = Query(default=50, ge=1, le=200),
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_infosec),
 ):
     """Change history for the IT tools tab (kind=tool) or advisory triage (kind=advisory); scope narrows it to one tool/advisory."""
     return await audit.list_events(session, kind, scope, limit)
@@ -128,7 +130,7 @@ async def audit_events(
 
 @router.get("/it-tools")
 async def it_tools_list(
-    session: AsyncSession = Depends(get_session), user=Depends(current_active_user)
+    session: AsyncSession = Depends(get_session), user=Depends(access.require_infosec)
 ):
     return await it_tools.list_tools(session)
 
@@ -137,7 +139,7 @@ async def it_tools_list(
 async def it_tools_create(
     body: ToolCreate,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_infosec),
 ):
     fields = body.model_dump(exclude={"admin"})
     return await it_tools.save_tool(
@@ -150,7 +152,7 @@ async def it_tools_update(
     tool_id: int,
     body: ToolIn,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_infosec),
 ):
     row = await it_tools.save_tool(session, tool_id, body.model_dump(), user.email)
     if row is None:
@@ -162,7 +164,7 @@ async def it_tools_update(
 async def it_tools_delete(
     tool_id: int,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_infosec),
 ):
     await it_tools.delete_tool(session, tool_id, user.email)
     return {"ok": True}
@@ -173,7 +175,7 @@ async def it_tool_admin_add(
     tool_id: int,
     body: AdminIn,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_infosec),
 ):
     row = await it_tools.save_admin(
         session, tool_id, None, body.model_dump(), user.email
@@ -188,7 +190,7 @@ async def it_tool_admin_update(
     admin_id: int,
     body: AdminIn,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_infosec),
 ):
     row = await it_tools.save_admin(
         session, None, admin_id, body.model_dump(), user.email
@@ -202,7 +204,7 @@ async def it_tool_admin_update(
 async def it_tool_admin_delete(
     admin_id: int,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_infosec),
 ):
     row = await it_tools.delete_admin(session, admin_id, user.email)
     if row is None:
@@ -242,7 +244,7 @@ async def distribution_module(
 async def distribution_module_tickets(
     period: str = PeriodParam,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     return await utils.get_module_tickets(session, period)
 
@@ -268,7 +270,7 @@ async def distribution_status_tickets(
     period: str = PeriodParam,
     pipeline_id: str | None = None,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     return await utils.get_status_tickets(session, period, pipeline_id)
 
@@ -309,7 +311,7 @@ async def kpis_csat(
 async def quality_unmatched_csat(
     period: str = PeriodParam,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     return await utils.get_unmatched_csat_responses(session, period)
 
@@ -325,7 +327,7 @@ async def kpis_nps(
 async def kpis_agents(
     period: str = PeriodParam,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     return await utils.get_agent_kpis(session, period)
 
@@ -348,7 +350,7 @@ async def backline_overview(
 async def backline_ae_performance(
     period: str = PeriodParam,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     return await backline.get_backline_ae_performance(session, period)
 
@@ -357,7 +359,7 @@ async def backline_ae_performance(
 async def backline_escalations(
     period: str = PeriodParam,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     return await backline.get_backline_escalations(session, period)
 
@@ -422,7 +424,7 @@ async def frontline_metric_dashboard_route():
 @router.get("/frontline/metric-dashboard/links")
 async def frontline_metric_dashboard_links(
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     return await frontline_metric_dashboard.list_dashboard_links(session)
 
@@ -432,7 +434,7 @@ async def create_frontline_metric_dashboard_link(
     name: str = Body(...),
     url: str = Body(...),
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     return await frontline_metric_dashboard.add_dashboard_link(session, name, url)
 
@@ -443,7 +445,7 @@ async def update_frontline_metric_dashboard_link(
     name: str = Body(...),
     url: str = Body(...),
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     updated = await frontline_metric_dashboard.update_dashboard_link(
         session, link_id, name, url
@@ -457,7 +459,7 @@ async def update_frontline_metric_dashboard_link(
 async def delete_frontline_metric_dashboard_link(
     link_id: int,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     await frontline_metric_dashboard.delete_dashboard_link(session, link_id)
     return {"ok": True}
@@ -466,7 +468,7 @@ async def delete_frontline_metric_dashboard_link(
 @router.get("/frontline/agents")
 async def frontline_agents_list(
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     """The full roster -- every agent's email, phone number and full week
     schedule. Stays behind login (powers the Frontline Agents tab only);
@@ -489,7 +491,7 @@ async def frontline_agents_create(
     email: str = Body(...),
     phone: str | None = Body(None),
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     return await frontline_agents.add_agent(session, name, email, phone)
 
@@ -501,7 +503,7 @@ async def frontline_agents_update(
     email: str = Body(...),
     phone: str | None = Body(None),
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     updated = await frontline_agents.update_agent(session, agent_id, name, email, phone)
     if updated is None:
@@ -513,7 +515,7 @@ async def frontline_agents_update(
 async def frontline_agents_delete(
     agent_id: int,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     await frontline_agents.delete_agent(session, agent_id)
     return {"ok": True}
@@ -524,7 +526,7 @@ async def frontline_agents_set_shifts(
     agent_id: int,
     shifts: list[dict] = Body(..., embed=True),
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     updated = await frontline_agents.set_agent_shifts(session, agent_id, shifts)
     if updated is None:
@@ -537,7 +539,7 @@ async def frontline_agents_swap(
     agent_a_id: int = Body(...),
     agent_b_id: int = Body(...),
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     result = await frontline_agents.swap_agent_shifts(session, agent_a_id, agent_b_id)
     if result is None:
@@ -566,7 +568,7 @@ async def frontline_metric_dashboard_export():
 async def quality_anomalies(
     period: str = PeriodParam,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     return await frontline.get_data_anomalies(session, period)
 
@@ -575,7 +577,7 @@ async def quality_anomalies(
 async def quality_uncategorized(
     period: str = PeriodParam,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     return await frontline.get_uncategorized_tickets(session, period)
 
@@ -722,7 +724,7 @@ async def slack_workflow_issues_route(
 async def export_workbook(
     period: str = PeriodParam,
     session: AsyncSession = Depends(get_session),
-    user=Depends(current_active_user),
+    user=Depends(access.require_support),
 ):
     """Excel download of the period's raw tickets + the same KPI numbers the
     dashboard cards show -- gated behind sign-in like the other ticket-level
@@ -758,3 +760,76 @@ async def sync_now(session: AsyncSession = Depends(get_session)):
     stats = await sync_pipeline.run_incremental()
     status = await utils.get_sync_status(session)
     return {"sync_stats": stats, **status}
+
+
+# --- Access management (profile page) ---------------------------------------------------------------------------
+
+
+class MemberIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    email: str = Field(min_length=3, max_length=254)
+    role: str = Field(pattern="^(" + "|".join(ROLES) + ")$")
+
+
+class RoleIn(BaseModel):
+    role: str = Field(pattern="^(" + "|".join(ROLES) + ")$")
+
+
+@router.get("/access/me")
+async def access_me(
+    session: AsyncSession = Depends(get_session), user=Depends(current_active_user)
+):
+    """The signed-in user and their role (null = signed in but no longer on the access list)."""
+    return {
+        "id": user.id,
+        "email": user.email,
+        "name": user.name,
+        "role": await role_of(session, user.email),
+    }
+
+
+@router.get("/access")
+async def access_list(
+    session: AsyncSession = Depends(get_session), user=Depends(access.require_super)
+):
+    return await access.list_members(session)
+
+
+@router.post("/access")
+async def access_add(
+    body: MemberIn,
+    session: AsyncSession = Depends(get_session),
+    user=Depends(access.require_super),
+):
+    await access.add_member(session, body.email, body.role, user.email)
+    return await access.list_members(session)
+
+
+@router.put("/access/{email}")
+async def access_set_role(
+    email: str,
+    body: RoleIn,
+    session: AsyncSession = Depends(get_session),
+    user=Depends(access.require_super),
+):
+    await access.set_role(session, email, body.role, user.email)
+    return await access.list_members(session)
+
+
+@router.delete("/access/{email}")
+async def access_remove(
+    email: str,
+    session: AsyncSession = Depends(get_session),
+    user=Depends(access.require_super),
+):
+    await access.remove_member(session, email, user.email)
+    return await access.list_members(session)
+
+
+@router.get("/access-audit")
+async def access_audit(
+    limit: int = Query(default=30, ge=1, le=200),
+    session: AsyncSession = Depends(get_session),
+    user=Depends(access.require_super),
+):
+    return await audit.list_events(session, "access", None, limit)

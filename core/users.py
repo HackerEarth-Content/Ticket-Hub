@@ -1,11 +1,9 @@
-import os
 from pathlib import Path
 from typing import Any
 
-from dotenv import dotenv_values
 from fastapi import Depends, Request
-from fastapi_users import BaseUserManager, FastAPIUsers
 from fastapi.responses import RedirectResponse
+from fastapi_users import BaseUserManager, FastAPIUsers
 from fastapi_users.authentication import (
     AuthenticationBackend,
     CookieTransport,
@@ -14,9 +12,10 @@ from fastapi_users.authentication import (
 from fastapi_users.db import SQLAlchemyUserDatabase
 from httpx_oauth.clients.google import GoogleOAuth2
 
+from core.access import role_of
 from core.config import settings
 from core.database import get_session
-from core.orm import User, OAuthAccount
+from core.orm import OAuthAccount, User
 
 SECRET = settings.USER_SECRET
 
@@ -25,23 +24,7 @@ _ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
 
 
 class OAuthNotAllowedError(Exception):
-    """Raised when an authenticated Google account isn't on ALLOWED_EMAILS."""
-
-
-def _is_email_allowed(email: str) -> bool:
-    """Reads ALLOWED_EMAILS fresh from .env on every call instead of the
-    cached `settings` singleton, so editing the allowlist takes effect on the
-    next login attempt -- no process restart needed. Falls back to the
-    process environment if .env isn't present (e.g. vars injected directly
-    into the container instead of a mounted file -- that path still needs a
-    restart to pick up changes)."""
-    raw = dotenv_values(_ENV_PATH).get("ALLOWED_EMAILS") or os.environ.get(
-        "ALLOWED_EMAILS", ""
-    )
-    allowed = {e.strip().lower() for e in raw.split(",") if e.strip()}
-    if not allowed:
-        return True
-    return email.strip().lower() in allowed
+    """Raised when an authenticated Google account has no role (isn't in access_members)."""
 
 
 class CustomGoogleOAuth2(GoogleOAuth2):
@@ -80,8 +63,8 @@ class UserManager(BaseUserManager[User, str]):
         associate_by_email: bool = False,
         is_verified_by_default: bool = False,
     ):
-        if not _is_email_allowed(account_email):
-            print(f"OAuth callback rejected: {account_email} is not on the allowlist")
+        if not await role_of(self.user_db.session, account_email):
+            print(f"OAuth callback rejected: {account_email} has no access role")
             raise OAuthNotAllowedError(account_email)
 
         print(f"OAuth callback started for {account_email}")
@@ -107,7 +90,7 @@ class UserManager(BaseUserManager[User, str]):
             print(f"OAuth callback success for user: {result.id}")
             return result
         except Exception as e:
-            print(f"OAuth callback error: {type(e).__name__}: {str(e)}")
+            print(f"OAuth callback error: {type(e).__name__}: {e!s}")
             raise e
 
 

@@ -458,3 +458,18 @@ class AuditLog(Base):
     note: Mapped[str | None]
 
     __table_args__ = (Index("ix_audit_log_scope_at", "scope", "at"),)
+
+
+class AccessMember(Base):
+    """Who may sign in and what they see: super_admin (everything, and manages this list), support (support
+    dashboards) or infosec (security advisories and IT tools). The table is the only source of truth, so removing a
+    row revokes access on the very next request."""
+
+    __tablename__ = "access_members"
+
+    email: Mapped[str] = mapped_column(Text, primary_key=True)  # lower-case
+    role: Mapped[str]
+    added_by: Mapped[str | None]
+    added_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=text("now()")
+    )
