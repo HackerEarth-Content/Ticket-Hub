@@ -48,18 +48,21 @@ def upgrade() -> None:
     )
     for email in SUPER_ADMINS:
         conn.execute(insert, {"e": email, "r": "super_admin"})
-    # Keep everyone who can sign in today working (as support): the old ALLOWED_EMAILS list and anyone who has
-    # already signed in. A super admin can then move them to InfoSec or remove them from the profile page.
-    for email in {
+    # Keep everyone who can sign in today working (as support). The old ALLOWED_EMAILS list is the source; the
+    # user table is used only when that list was empty (then anyone could sign in). It is never used otherwise, so
+    # someone who was dropped from the list after signing in is not given access back.
+    allowed = {
         e.strip().lower() for e in settings.ALLOWED_EMAILS.split(",") if e.strip()
-    }:
+    }
+    for email in allowed:
         conn.execute(insert, {"e": email, "r": "support"})
-    conn.execute(
-        sa.text(
-            "INSERT INTO access_members (email, role, added_by) "
-            "SELECT lower(email), 'support', 'migration' FROM \"user\" ON CONFLICT DO NOTHING"
+    if not allowed:
+        conn.execute(
+            sa.text(
+                "INSERT INTO access_members (email, role, added_by) "
+                "SELECT lower(email), 'support', 'migration' FROM \"user\" ON CONFLICT DO NOTHING"
+            )
         )
-    )
 
 
 def downgrade() -> None:

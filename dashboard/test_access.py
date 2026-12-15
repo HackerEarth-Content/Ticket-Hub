@@ -44,3 +44,12 @@ async def test_missing_member_is_404():
     with pytest.raises(HTTPException) as e:
         await access.remove_member(_Session(None), "gone@x.com", "me@x.com")
     assert e.value.status_code == 404
+
+
+def test_users_cannot_edit_their_own_email_or_password():
+    from models.users import UserUpdate  # noqa: PLC0415
+
+    assert UserUpdate(name="New Name").name == "New Name"
+    for bad in ({"email": "sai.revanth@hackerearth.com"}, {"password": "x" * 12}):
+        with pytest.raises(Exception, match="can't be changed"):
+            UserUpdate(**bad)
