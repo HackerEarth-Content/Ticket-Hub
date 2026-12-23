@@ -120,14 +120,14 @@ async def _score(
             (it, Decision("P1", d.reason, d.method) if d.priority == "P0" else d, e)
             for it, d, e in flagged
         ]
-    ai, ai_failed = await llm.classify_items(
+    ai, unanswered = await llm.classify_items(
         [it for it, _ in unscored], [name for name, _ in assets]
     )
     for i, (it, e) in enumerate(unscored):
         d = ai.get(i)
         if (
             d is None
-            and ai_failed
+            and i in unanswered
             and src.tier == "P0"
             and match_tools(f"{it.title} {it.summary}", [*assets, *STACK])
         ):
@@ -136,9 +136,9 @@ async def _score(
             )
         if d:
             flagged.append((it, d, e))
-        elif not ai_failed:
+        elif i not in unanswered:
             _dropped(src, it)
-    return flagged, ai_failed
+    return flagged, bool(unanswered)
 
 
 async def _store(

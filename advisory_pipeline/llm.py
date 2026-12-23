@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+from collections import Counter
 from datetime import date
 
 import structlog
@@ -20,6 +21,9 @@ from core.config import settings
 logger = structlog.get_logger(__name__)
 _BATCH = 10
 _ATTEMPTS = 5
+_MAX_MISSES = 3
+# (source, guid) -> answers that did not match the item. shortcut: in memory, so a restart grants new tries.
+_misses: Counter[tuple[str, str]] = Counter()
 
 HIRING = "Hiring platforms"
 
@@ -75,25 +79,27 @@ def _budget_left() -> bool:
     return _calls["n"] < settings.ADVISORY_LLM_DAILY_CALLS
 
 
-def _schema_for(count: int) -> dict:
+def _schema_for(count: int, components: list[str]) -> dict:
     """The response must hold exactly one result per item: without this the model skips the irrelevant ones,
     which look unanswered and would be retried forever."""
     schema = copy.deepcopy(_SCHEMA)
-    schema["schema"]["properties"]["results"] |= {"minItems": count, "maxItems": count}
+    results = schema["schema"]["properties"]["results"]
+    results |= {"minItems": count, "maxItems": count}
+    # An enum, so a near-miss name ("Amazon Web Services") can't silently discard a P0.
+    results["items"]["properties"]["component"]["enum"] = components
     return schema
 
 
-async def _call(client: AsyncOpenAI, system: str, body: str, count: int) -> list[dict]:
+async def _call(
+    client: AsyncOpenAI, system: str, body: str, schema: dict
+) -> list[dict]:
     """One batch, retried up to _ATTEMPTS times with 1s/2s/4s/8s backoff (rate limits, 5xx, timeouts, bad JSON)."""
     for attempt in range(1, _ATTEMPTS + 1):
         try:
             resp = await client.chat.completions.create(
                 model=settings.ADVISORY_LLM_MODEL,
                 temperature=0,
-                response_format={
-                    "type": "json_schema",
-                    "json_schema": _schema_for(count),
-                },
+                response_format={"type": "json_schema", "json_schema": schema},
                 messages=[
                     {"role": "system", "content": system},
                     {"role": "user", "content": body},
@@ -121,14 +127,14 @@ def _same(a: str, b: str) -> bool:
 
 async def classify_items(
     items: list[Item], tools: list[str] = ()
-) -> tuple[dict[int, Decision], bool]:
-    """(index-in-`items` -> Decision for the ones the model flags P0/P1, failed). `failed` means at least one
-    batch gave no answer after all retries (or the daily cap stopped us), so the caller must NOT treat the
-    unanswered items as "not important": it keeps the feed's clock back so the next poll tries them again."""
+) -> tuple[dict[int, Decision], set[int]]:
+    """(index -> Decision for the items flagged P0/P1, indexes still unanswered). Unanswered items (outage, daily
+    cap, untrustworthy answer) must NOT be treated as "not important": the caller keeps the feed's clock back so
+    the next poll tries them again."""
     if not items:
-        return {}, False
+        return {}, set()
     if not settings.OPENAI_API_KEY:
-        return {}, True
+        return {}, set(range(len(items)))
     client = AsyncOpenAI(
         api_key=settings.OPENAI_API_KEY, max_retries=0
     )  # retries are ours, so they're counted once
@@ -136,11 +142,11 @@ async def classify_items(
     components = [name for name, _ in STACK] + list(tools)
     system = RUBRIC.format(components=", ".join(components))
     allowed = {*components, HIRING}
-    failed = False
+    unanswered: set[int] = set()
     for start in range(0, len(items), _BATCH):
         if not _budget_left():
             logger.warning("advisory_llm_daily_cap_reached")
-            failed = True
+            unanswered.update(range(start, len(items)))
             break
         chunk = items[start : start + _BATCH]
         body = "\n".join(
@@ -150,7 +156,9 @@ async def classify_items(
         _calls["n"] += 1  # per batch, not per retry
         try:
             answered = set()
-            for r in await _call(client, system, body, len(chunk)):
+            for r in await _call(
+                client, system, body, _schema_for(len(chunk), [*allowed, "none"])
+            ):
                 n = r["n"]
                 if not (0 <= n < len(chunk) and _same(r["title"], chunk[n].title)):
                     logger.warning("advisory_llm_mismatched_verdict", n=n)
@@ -160,9 +168,14 @@ async def classify_items(
                     out[start + n] = Decision(
                         r["priority"], f"{r['component']}: {r['reason']}"[:200], "ai"
                     )
-            # An item with no trustworthy answer is retried on the next poll, not dropped.
-            failed = failed or len(answered) < len(chunk)
+            for n in set(range(len(chunk))) - answered:
+                key = (chunk[n].source_id, chunk[n].guid)
+                _misses[key] += 1
+                if _misses[key] < _MAX_MISSES:
+                    unanswered.add(start + n)
+                else:  # stop holding the feed back for one item
+                    logger.error("advisory_llm_gave_up_on_item", title=chunk[n].title)
         except Exception:
             logger.error("advisory_llm_failed_after_retries")
-            failed = True
-    return out, failed
+            unanswered.update(range(start, start + len(chunk)))
+    return out, unanswered

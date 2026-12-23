@@ -90,8 +90,8 @@ def test_parse_kev_and_nvd():
 
 def test_llm_without_key_reports_failure_so_items_are_retried_later():
     settings.OPENAI_API_KEY = ""
-    assert asyncio.run(llm.classify_items([item()])) == ({}, True)
-    assert asyncio.run(llm.classify_items([])) == ({}, False)
+    assert asyncio.run(llm.classify_items([item()])) == ({}, {0})
+    assert asyncio.run(llm.classify_items([])) == ({}, set())
 
 
 def test_llm_retries_five_times_then_gives_up(monkeypatch):
@@ -111,7 +111,7 @@ def test_llm_retries_five_times_then_gives_up(monkeypatch):
     monkeypatch.setattr(llm.asyncio, "sleep", no_sleep)
     monkeypatch.setattr(llm, "AsyncOpenAI", lambda **_: Boom)
     settings.OPENAI_API_KEY = "k"
-    assert asyncio.run(llm.classify_items([item()])) == ({}, True)
+    assert asyncio.run(llm.classify_items([item()])) == ({}, {0})
     assert len(calls) == 5
 
 
@@ -344,7 +344,9 @@ def test_llm_rejects_swapped_verdicts_and_unlisted_components(monkeypatch):
     items = [item(title=t) for t in ("Acronis flaw", "Linux flaw", "Other breach")]
     out, failed = asyncio.run(llm.classify_items(items))
     assert list(out) == [1] and out[1].reason == "Linux: r"
-    assert failed  # item 0 got no trustworthy answer, so it is retried
+    assert failed == {0}  # item 0 got no trustworthy answer, so it is retried
+    asyncio.run(llm.classify_items(items))
+    assert not asyncio.run(llm.classify_items(items))[1]  # third miss: give up
 
 
 def test_scored_items_need_something_of_ours(monkeypatch):
