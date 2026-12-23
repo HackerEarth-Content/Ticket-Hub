@@ -119,7 +119,7 @@ def test_llm_recovers_on_a_later_attempt(monkeypatch):
     calls = []
 
     class Msg:
-        content = '{"results":[{"n":0,"priority":"P0","reason":"exploited"}]}'
+        content = '{"results":[{"n":0,"title":"t","component":"AWS","priority":"P0","reason":"exploited"}]}'
 
     class Resp:
         choices = [type("C", (), {"message": Msg})]
@@ -327,4 +327,60 @@ def test_slack_failure_logs_never_contain_the_webhook_url(monkeypatch):
         logged
         and "SECRETSECRET" not in repr(logged)
         and logged[0][1]["why"] == "http_404"
+    )
+
+
+def test_llm_rejects_swapped_verdicts_and_unlisted_components(monkeypatch):
+    async def fake(*_):
+        v = dict(priority="P0", reason="r")
+        return [
+            dict(v, n=0, title="Linux flaw", component="Linux"),  # belongs to item 1
+            dict(v, n=1, title="Linux flaw", component="Linux"),
+            dict(v, n=2, title="Other breach", component="none"),
+        ]
+
+    monkeypatch.setattr(llm, "_call", fake)
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "k")
+    items = [item(title=t) for t in ("Acronis flaw", "Linux flaw", "Other breach")]
+    out, failed = asyncio.run(llm.classify_items(items))
+    assert list(out) == [1] and out[1].reason == "Linux: r"
+    assert failed  # item 0 got no trustworthy answer, so it is retried
+
+
+def test_scored_items_need_something_of_ours(monkeypatch):
+    from advisory_pipeline import job
+    from advisory_pipeline.sources import BY_ID
+
+    async def no_epss(*_):
+        return {}
+
+    monkeypatch.setattr(job, "fetch_epss", no_epss)
+    items = [
+        item(title="Foo router RCE", kev=True),
+        item(title="Django RCE", kev=True),
+        item(title="Sophos Firewall bypass", kev=True),
+    ]
+    flagged, _ = asyncio.run(
+        job._score(None, BY_ID["kev"], items, [("Sophos", ["sophos firewall"])])
+    )
+    assert [d.reason.split(":")[0] for _, d, _ in flagged] == ["Django", "Sophos"]
+
+
+def test_weekly_summary_due_from_monday_nine_ist():
+    from types import SimpleNamespace as N
+
+    from advisory_pipeline import weekly
+
+    def at(day, hour):
+        return datetime(2026, 12, day, hour, tzinfo=weekly.IST)
+
+    assert weekly.due_week(at(23, 12)) is None  # before the first one
+    assert weekly.due_week(at(28, 8)) is None
+    monday = weekly.due_week(at(28, 9))
+    assert monday == weekly.due_week(at(30, 1)) == at(28, 0).date()  # catch-up
+    assert "No advisories" in weekly.format_summary(monday, [], [])
+    a = N(priority="P0", title="<!channel>", url=None, reason=None, status="open")
+    msg = weekly.format_summary(monday, [a], [])
+    assert (
+        "21 Dec to 27 Dec" in msg and "1 P0 · 0 P1" in msg and "<!channel>" not in msg
     )

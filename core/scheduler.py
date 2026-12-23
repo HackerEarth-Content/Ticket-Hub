@@ -20,7 +20,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 
 from advisory_pipeline import job as advisory_job
-from advisory_pipeline import tool_watch
+from advisory_pipeline import tool_watch, weekly
 from core.config import settings
 from dashboard import cache as dashboard_cache
 from dashboard import frontline_metric_dashboard, it_tools
@@ -49,6 +49,7 @@ _ADVISORY_INTERVAL_MINUTES = (
 _ADVISORY_JOB_ID = "advisory_poll"
 _TOOL_ALERT_JOB_ID = "it_tool_alerts"
 _TOOL_WATCH_JOB_ID = "tool_watch"
+_WEEKLY_JOB_ID = "advisory_weekly_summary"
 
 
 async def _tool_alerts_once() -> None:
@@ -63,6 +64,14 @@ async def _tool_watch_once() -> None:
         logger.info("tool_watch_complete", **await tool_watch.run_once())
     except Exception:
         logger.exception("tool_watch_failed")
+
+
+async def _weekly_once() -> None:
+    try:
+        if await weekly.run_once():
+            logger.info("advisory_weekly_summary_sent")
+    except Exception:
+        logger.exception("advisory_weekly_summary_failed")
 
 
 async def _advisory_once() -> None:
@@ -166,6 +175,15 @@ def start_scheduler() -> AsyncIOScheduler:
             _advisory_once,
             IntervalTrigger(minutes=_ADVISORY_INTERVAL_MINUTES),
             id=_ADVISORY_JOB_ID,
+            max_instances=1,
+            coalesce=True,
+        )
+        scheduler.add_job(
+            _weekly_once,
+            IntervalTrigger(
+                minutes=5
+            ),  # no-op until Monday 09:00 IST and after it's sent
+            id=_WEEKLY_JOB_ID,
             max_instances=1,
             coalesce=True,
         )

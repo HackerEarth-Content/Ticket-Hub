@@ -11,7 +11,6 @@ import structlog
 
 from advisory_pipeline import llm, slack
 from advisory_pipeline.engine import (
-    NEEDS_AI,
     Decision,
     classify,
     more_urgent,
@@ -19,6 +18,7 @@ from advisory_pipeline.engine import (
 )
 from advisory_pipeline.parsers import Item, parse_feed, parse_ghsa, parse_kev, parse_nvd
 from advisory_pipeline.sources import SOURCES, Source
+from advisory_pipeline.stack import STACK
 from core.config import settings
 from core.database import db_manager
 from core.orm import Advisory, AdvisorySource
@@ -91,8 +91,13 @@ async def fetch_epss(
     return out
 
 
+def _dropped(src: Source, it: Item) -> None:
+    """Audit trail for the relevance gate: what was left out, so gaps in stack.py can be found."""
+    logger.info("advisory_dropped", source=src.id, title=it.title, url=it.url)
+
+
 async def _score(
-    http: httpx.AsyncClient, src: Source, items: list[Item]
+    http: httpx.AsyncClient, src: Source, items: list[Item], assets=()
 ) -> tuple[list[tuple[Item, Decision, tuple | None]], bool]:
     """(flagged, ai_failed). ai_failed means some unscored items got no AI answer, so the caller must not
     advance the feed's clock past them."""
@@ -101,25 +106,38 @@ async def _score(
     for it in items:
         e = max((epss[c] for c in it.cve_ids if c in epss), default=None)
         d = classify(it, e[0] if e else None, require_epss=src.require_epss)
-        if isinstance(d, Decision):
+        hit = match_tools(f"{it.title} {it.summary}", [*assets, *STACK])
+        if isinstance(d, Decision) and hit:
+            d = Decision(d.priority, f"{', '.join(hit)}: {d.reason}", d.method)
             flagged.append((it, d, e))
-        elif d == NEEDS_AI and src.ai:
+        elif d is not None and src.ai:  # unscored, or scored but naming nothing of ours
             unscored.append((it, e))
+        elif d is not None:
+            _dropped(src, it)
     # Without a dependency list we can't tell if a GHSA/NVD item affects us, so those feeds never page Slack on their own.
     if src.max_priority == "P1":
         flagged = [
             (it, Decision("P1", d.reason, d.method) if d.priority == "P0" else d, e)
             for it, d, e in flagged
         ]
-    ai, ai_failed = await llm.classify_items([it for it, _ in unscored])
+    ai, ai_failed = await llm.classify_items(
+        [it for it, _ in unscored], [name for name, _ in assets]
+    )
     for i, (it, e) in enumerate(unscored):
         d = ai.get(i)
-        if d is None and ai_failed and src.tier == "P0":
+        if (
+            d is None
+            and ai_failed
+            and src.tier == "P0"
+            and match_tools(f"{it.title} {it.summary}", [*assets, *STACK])
+        ):
             d = Decision(
                 src.tier, f"{src.name} (no AI classification available)", "source_tier"
             )
         if d:
             flagged.append((it, d, e))
+        elif not ai_failed:
+            _dropped(src, it)
     return flagged, ai_failed
 
 
@@ -229,7 +247,7 @@ async def run_once() -> dict[str, int]:
                 new.sort(key=lambda i: i.published, reverse=True)
                 if src.ai:  # the cap protects LLM spend; non-AI feeds (NVD) are scored by rules only
                     new = new[:_MAX_NEW_PER_SOURCE]
-                flagged, ai_failed = await _score(http, src, new)
+                flagged, ai_failed = await _score(http, src, new, assets)
                 for it, d, e in flagged:
                     await _store(session, it, d, e, src, assets)
                 if ai_failed:
