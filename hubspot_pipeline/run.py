@@ -30,7 +30,7 @@ from wootric_pipeline import pipeline as wootric_pipeline
 # Floor for --full -- NOT HubSpot account creation. Tickets before this date
 # were intentionally deleted from the DB (2026-07-07); a --full pull that
 # reached back further would just re-fetch and re-insert them.
-_FULL_PULL_FLOOR = datetime(2026, 2, 2, tzinfo=timezone.utc)
+_FULL_PULL_FLOOR = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
 
 async def _main(

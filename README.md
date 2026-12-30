@@ -100,7 +100,7 @@ generate and apply a migration.
 
 ### 4. Backfill HubSpot data
 
-First run — pulls ticket and CSAT history since 2026-02-02 into Postgres
+First run — pulls ticket and CSAT history since 2026-01-01 into Postgres
 (`--full`'s floor date, see `hubspot_pipeline/run.py`):
 
 ```bash

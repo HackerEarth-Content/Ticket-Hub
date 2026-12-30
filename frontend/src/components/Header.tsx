@@ -1,22 +1,9 @@
-import { useState } from "react";
 import type { CurrentUser, Period, SyncStatus } from "../types";
-import { formatIstTime, formatNumber, formatRelativeTime, todayIstDate } from "../format";
+import { formatIstTime, formatNumber, formatRelativeTime } from "../format";
+import { DateRangePicker } from "./DateRangePicker";
 
 // Earliest date the database is backfilled to -- see hubspot_pipeline/run.py.
-const EARLIEST_DATA_DATE = "2026-02-02";
-
-const PERIODS: { key: Period; label: string }[] = [
-  { key: "today", label: "Today" },
-  { key: "yesterday", label: "Yesterday" },
-  { key: "week", label: "Week" },
-  { key: "month", label: "Month" },
-];
-
-function parseCustomRange(period: Period): [string, string] | null {
-  if (!period.startsWith("custom:")) return null;
-  const [, start, end] = period.split(":");
-  return [start, end];
-}
+const EARLIEST_DATA_DATE = "2026-01-01";
 
 interface Props {
   period: Period;
@@ -51,17 +38,6 @@ export function Header({
   const stale = sync?.last_synced_at
     ? Date.now() - new Date(sync.last_synced_at).getTime() > 30 * 60_000
     : false;
-
-  const customRange = parseCustomRange(period);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [draftStart, setDraftStart] = useState(customRange?.[0] ?? "");
-  const [draftEnd, setDraftEnd] = useState(customRange?.[1] ?? "");
-
-  function applyCustomRange() {
-    if (!draftStart || !draftEnd) return;
-    onPeriodChange(`custom:${draftStart}:${draftEnd}`);
-    setPickerOpen(false);
-  }
 
   return (
     <header className="top">
@@ -98,61 +74,7 @@ export function Header({
         </button>
           </>
         )}
-        <div className="period-group-wrap">
-          <div className="period-group" role="group" aria-label="Date range">
-            {PERIODS.map((p) => (
-              <button
-                key={p.key}
-                className={period === p.key ? "active" : ""}
-                onClick={() => {
-                  onPeriodChange(p.key);
-                  setPickerOpen(false);
-                }}
-                aria-pressed={period === p.key}
-              >
-                {p.label}
-              </button>
-            ))}
-            <button
-              className={customRange ? "active" : ""}
-              onClick={() => setPickerOpen((o) => !o)}
-              aria-pressed={!!customRange}
-              aria-expanded={pickerOpen}
-            >
-              {customRange ? `${customRange[0]} → ${customRange[1]}` : "Custom"}
-            </button>
-          </div>
-          {pickerOpen && (
-            <div className="custom-range-picker">
-              <input
-                type="date"
-                value={draftStart}
-                min={EARLIEST_DATA_DATE}
-                max={draftEnd || todayIstDate()}
-                onChange={(e) => setDraftStart(e.target.value)}
-                onKeyDown={(e) => e.preventDefault()}
-                aria-label="Range start date"
-              />
-              <span>to</span>
-              <input
-                type="date"
-                value={draftEnd}
-                min={draftStart || EARLIEST_DATA_DATE}
-                max={todayIstDate()}
-                onChange={(e) => setDraftEnd(e.target.value)}
-                onKeyDown={(e) => e.preventDefault()}
-                aria-label="Range end date"
-              />
-              <button
-                className="apply-btn"
-                onClick={applyCustomRange}
-                disabled={!draftStart || !draftEnd}
-              >
-                Apply
-              </button>
-            </div>
-          )}
-        </div>
+        <DateRangePicker period={period} onChange={onPeriodChange} earliest={EARLIEST_DATA_DATE} />
         <button
           className="icon-btn"
           onClick={onToggleTheme}

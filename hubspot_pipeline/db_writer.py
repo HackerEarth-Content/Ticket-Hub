@@ -16,12 +16,12 @@ from core.orm import CsatResponse, Ticket
 from hubspot_pipeline.models import CsatSubmission, DashboardTicket
 
 # Tickets created before this date were intentionally purged from the DB
-# (2026-07-07). HubSpot's ticket search only filters by hs_lastmodifieddate,
+# (2026-07-07); January was restored on 2026-12-30. HubSpot's ticket search only filters by hs_lastmodifieddate,
 # so an old ticket touched again after the purge (reopened, commented,
 # closed) comes back through every sync -- with its true, older createdate --
 # and undoes the purge one ticket at a time. Drop those here, the one place
 # every sync path (--full/--days/--incremental) upserts through.
-_CREATED_FLOOR = datetime(2026, 2, 2, tzinfo=timezone.utc)
+_CREATED_FLOOR = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
 
 def parse_iso(value: str | None) -> datetime | None:
