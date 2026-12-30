@@ -79,13 +79,13 @@ async def get_frontline_frt(session: AsyncSession, period: str) -> dict:
     by_owner_rows = await session.execute(
         select(
             Ticket.owner_id,
-            Ticket.owner_name,
+            func.max(Ticket.owner_name),
             func.count().filter(actionable_resolved, on_time),
             func.count().filter(actionable_resolved, late),
             func.count().filter(still_waiting_overdue),
         )
         .where(in_period)
-        .group_by(Ticket.owner_id, Ticket.owner_name)
+        .group_by(Ticket.owner_id)
     )
     by_owner = [
         {

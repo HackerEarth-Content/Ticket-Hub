@@ -141,24 +141,30 @@ class HubSpotClient:
         owners: dict[str, str] = {}
         try:
             async with aiohttp.ClientSession() as session:
-                after: str | None = None
-                while True:
-                    params: dict[str, str | int] = {"limit": 100}
-                    if after:
-                        params["after"] = after
-                    async with session.get(
-                        url, headers=_headers(), params=params
-                    ) as resp:
-                        resp.raise_for_status()
-                        data = await resp.json()
+                # The default listing omits deactivated owners, whose tickets
+                # would otherwise be re-synced with a blank name.
+                for archived in ("false", "true"):
+                    after: str | None = None
+                    while True:
+                        params: dict[str, str | int] = {
+                            "limit": 100,
+                            "archived": archived,
+                        }
+                        if after:
+                            params["after"] = after
+                        async with session.get(
+                            url, headers=_headers(), params=params
+                        ) as resp:
+                            resp.raise_for_status()
+                            data = await resp.json()
 
-                    for o in data.get("results", []):
-                        name = f"{o.get('firstName') or ''} {o.get('lastName') or ''}".strip()
-                        owners[o["id"]] = name or o.get("email") or o["id"]
+                        for o in data.get("results", []):
+                            name = f"{o.get('firstName') or ''} {o.get('lastName') or ''}".strip()
+                            owners[o["id"]] = name or o.get("email") or o["id"]
 
-                    after = data.get("paging", {}).get("next", {}).get("after")
-                    if not after:
-                        break
+                        after = data.get("paging", {}).get("next", {}).get("after")
+                        if not after:
+                            break
         except aiohttp.ClientResponseError as e:
             logger.warning(
                 "Owners lookup unavailable (status=%s) -- owner_name will be null",

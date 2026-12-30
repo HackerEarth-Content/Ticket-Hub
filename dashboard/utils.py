@@ -882,13 +882,14 @@ async def get_agent_kpis(session: AsyncSession, period: str) -> list[dict]:
     base_rows = await session.execute(
         select(
             Ticket.owner_id,
-            Ticket.owner_name,
+            # max() skips NULLs: a row missing the name must not split the owner.
+            func.max(Ticket.owner_name),
             func.count(),
             _median_resolution_time_hours_expr().filter(actionable_resolved),
             func.avg(_resolution_time_hours_expr()).filter(actionable_resolved),
         )
         .where(in_period)
-        .group_by(Ticket.owner_id, Ticket.owner_name)
+        .group_by(Ticket.owner_id)
         .order_by(func.count().desc())
     )
     base = base_rows.all()
